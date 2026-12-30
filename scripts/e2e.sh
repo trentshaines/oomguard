@@ -7,7 +7,8 @@
 #
 #   1. occupancy 65%  -> warn hook, message typed into the agent's pane, no kill
 #   2. occupancy 86%  -> the test job is killed, pre/post hooks run, the agent survives
-#   3. `oomguard exec --max-gb` -> the kernel kills a process that passes its cap
+#   3. the same for a job that shares the agent's process group: the agent survives
+#   4. `oomguard exec --max-gb` -> the kernel kills a process that passes its cap
 #
 # Needs tmux and clang. State goes to a temp dir, not ~/.local/state.
 set -euo pipefail
@@ -99,7 +100,22 @@ tmux has-session -t "$SESSION" 2>/dev/null || fail "agent pane died with the job
 [ "$(grep -c . "$XDG_STATE_HOME/oomguard/samples.tsv")" -ge 5 ] || fail "recorder wrote too few samples"
 grep -q "KILL" "$XDG_STATE_HOME/oomguard/events.log" || fail "kill missing from the event log"
 
-# 3. Kernel-enforced cap: 300MB under a 100MB cap dies by SIGKILL; under a 1GB cap it lives.
+# 3. No job control, as with an MCP server: the job is in the agent's own process group.
+# Fake agents get a session without a terminal, or the guard would type into the pane this runs in.
+/usr/bin/perl -MPOSIX -e 'setsid; exec @ARGV' bash -c 'exec -a claude bash -c "\"$1\" 1 1200 & wait; echo survived >> \"$2\"; sleep 600"' _ "$WORK/$NAME" "$WORK/agent.out" 2>/dev/null &
+AGENT=$!
+filled() { [ "$(pgrep -f "^$WORK/$NAME" | xargs ps -o rss= -p 2>/dev/null | awk '{ s += $1 } END { print int(s / 1024) }')" -ge 1100 ]; }
+eventually filled || fail "the job beside the agent did not start"
+# The agent's process is called bash: unless the rule lets that name through, it protects the group.
+sed -i '' 's/(?!/(?!bash$|/' "$WORK/config.toml"
+guard occupancy=0.86 "$WORK/beside.log"
+eventually logged "KILL .*$NAME" "$WORK/beside.log" || fail "the job beside the agent was not killed"
+eventually gone || fail "the job beside the agent survived"
+stop_guard
+eventually logged survived "$WORK/agent.out" || fail "the agent died with the job in its process group"
+kill -KILL -- "-$AGENT" 2>/dev/null || true
+
+# 4. Kernel-enforced cap: 300MB under a 100MB cap dies by SIGKILL; under a 1GB cap it lives.
 set +e
 "$OOMGUARD" exec --max-gb 0.1 -- "$WORK/$NAME" 1 300 2>/dev/null; capped=$?
 timeout 3 "$OOMGUARD" exec --max-gb 1 -- "$WORK/$NAME" 1 300 2>/dev/null; roomy=$?
@@ -108,4 +124,4 @@ set -e
 [ "$roomy" = 143 ] || fail "process under its cap exited $roomy, expected 143 (still running at timeout)"
 
 echo "PASS: warned and messaged the agent, killed the test job at the threshold, ran all hooks,"
-echo "      recorded samples and events, agent survived, and the kernel enforced exec --max-gb"
+echo "      recorded samples and events, agent survived both times, and the kernel enforced exec --max-gb"

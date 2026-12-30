@@ -28,7 +28,7 @@ public struct Job: Equatable, Sendable {
     public var startedByAgent = false
     /// A process of the job that was running when it was found; the group's leader may be long gone.
     public var livePid: Int32?
-    /// The Codex tool call that ran this job, if one did.
+    /// The agent's id for the tool call that ran this job, if it passes one on.
     public var toolCall: String?
 
     /// Kill order, like oom_score_adj collapsed to three bands.
@@ -64,29 +64,56 @@ public struct Rules: Sendable {
 
 public enum Jobs {
     /// Groups `processes` into jobs at least `minBytes` big, largest kill-candidate first.
-    /// `arguments` is only called for those, so a scan stays cheap.
+    ///
+    /// A coding agent (one of `names`) is a job of its own. Whatever shares its process group, such as
+    /// an MCP server, is another, and goes first: agents rank with `avoid` unless a rule names them.
+    ///
+    /// `programs` and `arguments` are only called for groups of that size, so a scan stays cheap.
     public static func build(
-        processes: [ProcessInfoRecord], ownPgid: Int32, minBytes: UInt64, rules: Rules,
-        arguments: (Int32) -> [String]
+        processes: [ProcessInfoRecord], ownPgid: Int32, minBytes: UInt64, rules: Rules, names: [String],
+        programs: (ProcessInfoRecord) -> [String], arguments: (Int32) -> [String]
     ) -> [Job] {
-        var members: [Int32: [ProcessInfoRecord]] = [:]
-        for p in processes where p.pgid != ownPgid && p.pgid > 1 { members[p.pgid, default: []].append(p) }
-        var jobs: [Job] = []
-        for (pgid, group) in members {
-            let bytes = group.reduce(UInt64(0)) { $0 + $1.footprint }
-            guard bytes >= minBytes else { continue }
-            let leader = leader(of: group, pgid: pgid)
-            let argv = arguments(leader.pid)
-            var command = argv.isEmpty ? leader.name : argv.joined(separator: " ")
-            guard let tier = rules.tier(leader: leader.name, command: command) else { continue }
+        func size(_ members: [ProcessInfoRecord]) -> UInt64 { members.reduce(0) { $0 + $1.footprint } }
+        func tier(_ process: ProcessInfoRecord) -> Job.Tier? {
+            let argv = arguments(process.pid)
+            return rules.tier(leader: process.name, command: argv.isEmpty ? process.name : argv.joined(separator: " "))
+        }
+        /// `whole` means that the members are all of their process group.
+        func job(_ members: [ProcessInfoRecord], leader: ProcessInfoRecord, tier: Job.Tier, whole: Bool) -> Job {
+            var argv = arguments(leader.pid)
             // Agents wrap commands in a long `zsh -c ...`; the program that uses the memory says more.
             if argv.count > 1, argv[1] == "-c", AgentOwnership.shells.contains(leader.name),
-               let biggest = group.max(by: { $0.footprint < $1.footprint }), biggest.pid != leader.pid {
+               let biggest = members.max(by: { $0.footprint < $1.footprint }), biggest.pid != leader.pid {
                 let program = arguments(biggest.pid)
-                if !program.isEmpty { command = program.joined(separator: " ") }
+                if !program.isEmpty { argv = program }
             }
-            jobs.append(Job(pgid: pgid, bytes: bytes, processes: group.count, leader: leader.name,
-                            command: command, tier: tier, agent: nil, livePid: leader.pid))
+            return Job(pgid: whole ? leader.pgid : leader.pid, bytes: size(members), processes: members.count, leader: leader.name,
+                       command: argv.isEmpty ? leader.name : argv.joined(separator: " "), tier: tier, agent: nil,
+                       targets: whole ? [] : members.map(\.pid).sorted(), livePid: leader.pid)
+        }
+
+        var jobs: [Job] = []
+        for (pgid, group) in Dictionary(grouping: processes, by: \.pgid) where pgid != ownPgid && pgid > 1 && size(group) >= minBytes {
+            let ownership = AgentOwnership(
+                processes: group, isAgent: { AgentNames.match(names, process: $0.name, programs: programs($0)) != nil }, marked: { _ in false })
+            let agent = group.filter(ownership.isAgentItself)
+            if agent.isEmpty {
+                let leader = leader(of: group, pgid: pgid)
+                if let tier = tier(leader) { jobs.append(job(group, leader: leader, tier: tier, whole: true)) }
+                continue
+            }
+            if size(agent) >= minBytes {
+                let leader = agent.max { $0.footprint < $1.footprint }!
+                if let tier = tier(leader) {
+                    jobs.append(job(agent, leader: leader, tier: tier == .normal ? .avoid : tier, whole: agent.count == group.count))
+                }
+            }
+            // These are signalled one by one, so `never` rules hold for each. The oldest speaks for
+            // them: it stays the same from one sample to the next.
+            let rest = group.filter { !ownership.isAgentItself($0) && tier($0) != nil }
+            if size(rest) >= minBytes, let leader = rest.min(by: { ($0.started, $0.pid) < ($1.started, $1.pid) }), let tier = tier(leader) {
+                jobs.append(job(rest, leader: leader, tier: tier, whole: false))
+            }
         }
         return jobs.sorted { ($0.tier, $0.bytes) > ($1.tier, $1.bytes) }
     }

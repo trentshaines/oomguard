@@ -49,7 +49,7 @@ Docs: https://github.com/trentshaines/oomguard
   [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
   > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
   > Mac's memory first; keep the work going if practical.
-- **Kills the job, not the agent,** and says why. Claude Code sees it in the command's output; Codex needs
+- **Kills the job before the agent,** and says why. Claude Code sees it in the command's output; Codex needs
   [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
 - **Limits what agents use,** if you want: per command, or for all of them together.
 

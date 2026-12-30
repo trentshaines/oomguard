@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a system-wide kill could take the coding agent with the job** when both were in one process group, as
+  with an MCP server. The agent and its shell are now left out, and `never` rules hold for each
+  process beside an agent.
+- An agent that is itself big is killed only when no other job qualifies, as if it matched `avoid`.
+  `prefer` and `never` rules for it still apply.
+- The notification after a kill gives the reason. It used to say that the Mac was running out of memory even
+  when a job had passed an agent limit.
+
 ## 0.3.1
 
 - 17 more coding agents are recognised by default, among them opencode, Gemini CLI, Antigravity, Copilot
