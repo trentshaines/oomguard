@@ -100,8 +100,8 @@ public struct Config: Equatable, Sendable {
     ]
 
     public static let defaultAgentMessage =
-        "[oomguard] {reason}. Manage the job you started or it will be killed. Keep the work going, but keep "
-        + "memory healthy. It uses {size} (process group {pgid}): {command}"
+        "[oomguard] {reason}. Manage the job you started or it will be killed. Put the Mac's memory first; "
+        + "keep the work going if practical. It uses {size} (process group {pgid}): {command}"
 
     /// Where samples and events are kept.
     public static var stateDirectory: String {

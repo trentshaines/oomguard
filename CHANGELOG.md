@@ -8,8 +8,8 @@
   estimated. If no reading is available, the guard and `oomguard status` now say so.
 - Critical memory pressure now warns, two readings in; it used to kill after 10 seconds without a word
   to the agent that started the job.
-- The warning to an agent is shorter and asks it to keep the work going within healthy memory, not
-  only to stop. `agents.message` sets the text, now for warnings about a limit too, with `{reason}`.
+- The warning to an agent is shorter: manage the job or it will be killed, put the Mac's memory first, and
+  keep the work going if practical. `agents.message` sets the text, now for warnings about a limit too, with `{reason}`.
 - Messages about a job run through `zsh -c ...`, as agents do, name the program that uses the memory.
 - `agents.job_max_gb` and `agents.total_max_gb` limit what coding agents start, whatever the rest of
   the Mac is doing; `agents.only` turns every other trigger off. Orphans are recognised by their
