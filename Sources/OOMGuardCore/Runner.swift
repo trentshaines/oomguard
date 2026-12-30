@@ -34,12 +34,19 @@ public final class Runner {
             + "\(config.minSizeGB)GB at \(percent(config.killOccupancy)) compressor occupancy, under "
             + "\(Int(config.killEtaSeconds))s to full, or under \(config.killHeadroomGB)GB of swap headroom"))
         if let protection { log(protection) }
+        if !config.agentsOnly, !System.signals().compressorReadable {
+            log("WARNING: \(Runner.compressorUnreadable)")
+            notify("Running with reduced protection: \(Runner.compressorUnreadable)")
+        }
         if simulate != nil { log("SIMULATING readings: kills are real unless --dry-run") }
         while true {
             sample()
             Thread.sleep(forTimeInterval: config.intervalSeconds)
         }
     }
+
+    public static let compressorUnreadable = "this macOS does not report how full the memory compressor is, so only "
+        + "the swap and pressure triggers work. Please report it at https://github.com/trentshaines/oomguard/issues"
 
     /// One reading and whatever it calls for. Foundation calls autorelease objects, and `run` never
     /// returns to anything that would free them, so each sample needs its own pool.

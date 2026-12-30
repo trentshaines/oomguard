@@ -157,6 +157,11 @@ public struct Engine: Sendable {
         if s.tight && s.signals.occupancy >= config.warnOccupancy { reasons.append("compressor \(percent(s.signals.occupancy)) full") }
         if s.tight && s.eta < config.warnEtaSeconds && s.signals.occupancy >= 0.3 { reasons.append("full in about \(Int(s.eta))s") }
         if Double(s.signals.headroom) < warnHeadroom { reasons.append("\(gb(s.signals.headroom)) of swap headroom left") }
+        // This kills after `pressureCriticalSeconds`, often long before the triggers above get near;
+        // two readings in, because a single one is often a blip.
+        if config.pressureCriticalSeconds > 0, s.signals.pressure == .critical, (strikes["critical pressure"] ?? 0) >= 2 {
+            reasons.append("critical memory pressure")
+        }
         return reasons
     }
 

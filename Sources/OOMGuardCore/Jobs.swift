@@ -77,8 +77,14 @@ public enum Jobs {
             guard bytes >= minBytes else { continue }
             let leader = leader(of: group, pgid: pgid)
             let argv = arguments(leader.pid)
-            let command = argv.isEmpty ? leader.name : argv.joined(separator: " ")
+            var command = argv.isEmpty ? leader.name : argv.joined(separator: " ")
             guard let tier = rules.tier(leader: leader.name, command: command) else { continue }
+            // Agents wrap commands in a long `zsh -c ...`; the program that uses the memory says more.
+            if argv.count > 1, argv[1] == "-c", AgentOwnership.shells.contains(leader.name),
+               let biggest = group.max(by: { $0.footprint < $1.footprint }), biggest.pid != leader.pid {
+                let program = arguments(biggest.pid)
+                if !program.isEmpty { command = program.joined(separator: " ") }
+            }
             jobs.append(Job(pgid: pgid, bytes: bytes, processes: group.count, leader: leader.name,
                             command: command, tier: tier, agent: nil, livePid: leader.pid))
         }

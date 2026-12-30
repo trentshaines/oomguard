@@ -25,11 +25,9 @@ WORK=$(mktemp -d)
 export XDG_STATE_HOME=$WORK/state
 POOL=$WORK/oomguard-fill-pool
 
+# From oomguard itself, which knows the names each macOS uses: "compressor:    13% full (...".
 occupancy() {
-    local s p
-    s=$(sysctl -n vm.compressor.segment.total vm.compressor.segment.limit | paste -sd/ - | bc -l)
-    p=$(sysctl -n vm.compressor.pages_compressed vm.compressor.pages_compressed_limit | paste -sd/ - | bc -l)
-    echo "if ($s > $p) $s else $p" | bc -l
+    "$OOMGUARD" status | awk '/^compressor:/ { if ($2 !~ /%$/) exit 1; printf "%.2f\n", $2 / 100; found = 1; exit } END { if (!found) exit 1 }'
 }
 cleanup() {
     [ -n "${GUARD:-}" ] && kill "$GUARD" 2>/dev/null || true

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixed: on macOS 15 the compressor always read 0% full**, so the occupancy and time-to-full
+  triggers never fired; only the swap and pressure triggers worked. That macOS uses other names for
+  the readings, and a failed reading counted as 0. Segments in use, which it does not report, are
+  estimated. If no reading is available, the guard and `oomguard status` now say so.
+- Critical memory pressure now warns, two readings in; it used to kill after 10 seconds without a word
+  to the agent that started the job.
+- Messages about a job run through `zsh -c ...`, as agents do, name the program that uses the memory.
 - `agents.job_max_gb` and `agents.total_max_gb` limit what coding agents start, whatever the rest of
   the Mac is doing; `agents.only` turns every other trigger off. Orphans are recognised by their
   environment, and the agent is told why: in the command's output for Claude Code, through
