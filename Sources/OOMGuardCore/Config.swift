@@ -100,9 +100,8 @@ public struct Config: Equatable, Sendable {
     ]
 
     public static let defaultAgentMessage =
-        "[oomguard] This Mac is running low on memory. A job you started is using {size} "
-        + "(process group {pgid}): {command}. Stop it or cut its memory use now (fewer workers, smaller "
-        + "batches). If memory keeps filling, oomguard will kill it without further warning."
+        "[oomguard] {reason}. Manage the job you started or it will be killed. Put the Mac's memory first; "
+        + "keep the work going if practical. It uses {size} (process group {pgid}): {command}"
 
     /// Where samples and events are kept.
     public static var stateDirectory: String {

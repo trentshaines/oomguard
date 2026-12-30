@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import OOMGuardCore
 
-let version = "0.2.1"
+let version = "0.3.0"
 
 let usage = """
 oomguard \(version): an early OOM killer for macOS.
@@ -151,7 +151,7 @@ case "status":
         ? "\(Int(s.occupancy * 100))% full (segments \(share(compressor.segments))\(compressor.segmentsEstimated ? " estimated" : ""), pages \(share(compressor.pages))); "
             + "the kernel gives up at 98%, oomguard kills at \(Int(config.killOccupancy * 100))%"
         : "UNREADABLE: \(Runner.compressorUnreadable)"))
-    print("swap:          \(gb(s.swapUsed)) used, \(gb(s.headroom)) of headroom; oomguard kills under \(config.killHeadroomGB)GB")
+    print("swap:          \(gb(s.swapUsed)) used, \(s.headroom.map(gb) ?? "an unknown amount") of headroom; oomguard kills under \(config.killHeadroomGB)GB")
     let tight = s.pressure > .normal || Double(s.level) <= config.tightFreeRAM * 100
     print("pressure:      \(s.pressure), \(s.level)% of memory free (kern.memorystatus_level); "
           + (tight ? "memory is tight: compressor triggers are live" : "compressor triggers wait for free memory under \(percent(config.tightFreeRAM)) or raised pressure"))

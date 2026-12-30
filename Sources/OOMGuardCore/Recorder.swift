@@ -43,7 +43,8 @@ public final class Recorder {
         let s = sample.signals
         let eta = sample.eta.isFinite ? String(Int(sample.eta)) : ""
         let job = top.map { "\(String(format: "%.1f", Double($0.bytes) / 1_073_741_824))\t\($0.pgid)" } ?? "\t"
-        fputs("\(stamp(s.time))\t\(String(format: "%.3f\t%.3f\t%.2f\t%.1f", s.segments, s.pages, Double(s.swapUsed) / 1_073_741_824, Double(s.headroom) / 1_073_741_824))"
+        let room = s.headroom.map { String(format: "%.1f", Double($0) / 1_073_741_824) } ?? ""
+        fputs("\(stamp(s.time))\t\(String(format: "%.3f\t%.3f\t%.2f", s.segments, s.pages, Double(s.swapUsed) / 1_073_741_824))\t\(room)"
             + "\t\(eta)\t\(Int(sample.swapinsPerSecond))\t\(s.pressure.rawValue)\t\(s.level)\t\(String(format: "%.1f", sample.lag))\t\(job)\n", samples)
         fflush(samples)
         if durable || s.time - lastSync >= 10 {

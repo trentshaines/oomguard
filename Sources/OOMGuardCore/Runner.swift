@@ -13,6 +13,8 @@ public final class Runner {
     var launches: [LaunchKey: Launch] = [:]
     struct LaunchKey: Hashable { let pid: Int32, started: UInt64, name: String }
     static let launchSettlesAfter: Double = 30
+    /// True while the last reading gave no room for swap.
+    var swapRoomUnknown = false
     /// Overrides applied to every reading (for testing rules and hooks without a memory crisis).
     let simulate: ((inout Signals) -> Void)?
 
@@ -54,6 +56,7 @@ public final class Runner {
         autoreleasepool {
             var signals = System.signals()
             simulate?(&signals)
+            noteSwapRoom(signals)
             let tick = engine.step(signals) { self.candidates().first }
             let eventful = !tick.actions.isEmpty
             recorder.record(tick.sample, top: tick.top, durable: eventful)
@@ -100,6 +103,14 @@ public final class Runner {
 
     func log(_ message: String) { recorder.event(message) }
 
+    /// Writes one line when the room for swap stops being readable, and one when it is back.
+    func noteSwapRoom(_ signals: Signals) {
+        guard (signals.headroom == nil) != swapRoomUnknown else { return }
+        swapRoomUnknown.toggle()
+        log(swapRoomUnknown ? "the room for swap cannot be read; the swap headroom triggers are off until it can"
+                            : "the room for swap can be read again; the swap headroom triggers are on")
+    }
+
     func perform(_ action: Action, sample: Sample) {
         switch action {
         case .log(let message):
@@ -110,7 +121,7 @@ public final class Runner {
             if let job { hook(config.onWarn, event: "warn", job: job) }
         case .messageAgent(let job, let nearLimit):
             guard let agent = job.agent else { return }
-            let message = nearLimit.map { limitMessage(job, limit: $0) } ?? agentMessage(job)
+            let message = nearLimit.map { agentMessage(job, limit: $0) } ?? agentMessage(job)
             let pane = agent.tty.flatMap(tmuxPane)
             log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job))" + (nearLimit.map { " [near a limit: \($0)]" } ?? "") + "; "
                 + (pane.map { "messaging tmux pane \($0)" } ?? "not in tmux, hook only"))
@@ -126,7 +137,7 @@ public final class Runner {
 
     func kill(_ job: Job, reasons: String, immediate: Bool, sample: Sample) {
         let s = sample.signals
-        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(gb(s.headroom)), pressure \(s.pressure)"
+        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(s.headroom.map(gb) ?? "unknown"), pressure \(s.pressure)"
         if config.dryRun {
             log("DRY RUN would kill \(describe(job)) [\(state)]")
             notify("Would kill \(short(job)) (\(gb(job.bytes))). Dry run: nothing was killed.")
@@ -182,17 +193,14 @@ public final class Runner {
 
     // MARK: agents
 
-    func agentMessage(_ job: Job) -> String {
-        return config.agentMessage
+    /// `limit` is the agent limit the job is near; nil when the whole Mac is short of memory.
+    func agentMessage(_ job: Job, limit: String? = nil) -> String {
+        // The command goes in last: it may hold anything, including a placeholder.
+        config.agentMessage
+            .replacingOccurrences(of: "{reason}", with: limit.map { "Close to a memory limit: \($0)" } ?? "This Mac is running low on memory")
             .replacingOccurrences(of: "{size}", with: gb(job.bytes))
-            .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
             .replacingOccurrences(of: "{pgid}", with: String(job.pgid))
-    }
-
-    func limitMessage(_ job: Job, limit: String) -> String {
-        "[oomguard] A job you started is using \(gb(job.bytes)) and is close to being killed: \(limit). The job "
-            + "(process group \(job.pgid)): \(job.command.prefix(200)). If it will keep growing, stop it or cut its memory "
-            + "use now (fewer workers, smaller batches)."
+            .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
     }
 
     var tmux: String? {

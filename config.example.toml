@@ -44,7 +44,8 @@ job_max_gb = 0                # kill a command an agent started when it passes t
 total_max_gb = 0              # kill the biggest one when all of them together pass this; 0 is off
 warn_at = 0.8                 # tell the agent when its job reaches this fraction of a limit; 0 is off
 tmux = ""                     # tmux binary; empty searches /opt/homebrew/bin, /usr/local/bin, /usr/bin
-# message = "..."             # typed into the agent's tmux pane; {size} {command} {pgid}
+# What the agent is told, typed into its tmux pane. {reason} is why: memory is low, or a limit is near.
+# message = "[oomguard] {reason}. Manage the job you started or it will be killed. Put the Mac's memory first; keep the work going if practical. It uses {size} (process group {pgid}): {command}"
 
 [notify]
 enabled = true                # macOS notifications for warnings and kills
