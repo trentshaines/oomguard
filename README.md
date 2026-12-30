@@ -8,8 +8,9 @@ memory exhaustion freezes your Mac.
 
 ![Claude Code starts a training job with 8 workers. oomguard kills it at 4.6 GB, over its 4 GB limit. Claude reads why and finishes the job with 3 workers.](assets/demo.gif)
 
-<sub>A real Claude Code session, at 1.5× speed with pauses at the kill and the end. The job was given a
-[4 GB limit](#limit-only-what-coding-agents-start); the memory panel is drawn from oomguard's own readings.</sub>
+<sub>A real Claude Code session running a test script that fills memory, at 1.5× speed with pauses.
+oomguard runs in the background and has no window; the lower panel is drawn from its readings. This job
+hit a [4 GB agent limit](#limit-only-what-coding-agents-start), which kills without a warning first.</sub>
 
 When a job asks for more memory than a Mac has, macOS does not kill it. It compresses memory,
 grows swap, pauses your apps behind a "Your system has run out of application memory" dialog,
