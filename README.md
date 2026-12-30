@@ -86,23 +86,25 @@ avoid = ["OrbStack"]           # Docker goes last
 
 **Why macOS lets this happen.** When memory runs out, macOS compresses it, grows swap and pauses your apps.
 Its own killer only takes a process that alone holds over half of all compressed memory, so a job spread
-over ten workers is never chosen. The Mac freezes until a watchdog reboots it.
+over ten workers is never chosen. The Mac freezes, and may stay that way until you
+hold the power button or a watchdog reboots it.
 
 **Why not just watch memory pressure?** Because it ignores swap. On our 24 GB test Mac it read *normal* with
 12.8 GB of swap in use. oomguard reads what the kernel itself gives up on: at 98% of the memory compressor's
 limit it declares memory exhausted, and crash logs say `100% of segments limit (BAD)`.
 
 ```
-warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size, or critical pressure for 2 seconds
-        → notification, and a message typed into the tmux pane of the agent that owns the biggest job:
-          manage it or it will be killed (your own words: `message` under `[agents]`)
+warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size,
+        or critical pressure for 2 seconds
+        → notification, and a message in the agent's tmux pane
 
-        (occupancy and "full in" count only while free memory ≤ 40% or pressure is raised)
+kill    occupancy ≥ 92% or headroom < 2 GB                     immediately
+        occupancy ≥ 85%, full in < 60 s, or headroom < 4 GB    after 2 seconds
+        critical pressure                                      after 10 seconds in all
+        → SIGSTOP then SIGKILL the biggest job, let memory settle
 
-kill    occupancy ≥ 92% or headroom < 2 GB                      immediately
-        occupancy ≥ 85%, full in < 60 s, or headroom < 4 GB     after 2 seconds
-        critical pressure                                        after 10 accumulated seconds
-        → SIGSTOP then SIGKILL the biggest job, wait for it to exit, let memory settle
+occupancy = how full the compressor is; headroom = room left for swap
+occupancy and "full in" count only while memory is tight
 ```
 
 - **A job is a process group.** A ten-worker pool is one job, separate from the agent that launched it. One
