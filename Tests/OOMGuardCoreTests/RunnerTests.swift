@@ -24,3 +24,16 @@ import Testing
 @Test func aMessageCannotPressKeysInTheAgentsPane() {
     #expect(Runner.typeable("python -c 'a\nb\r\nc\td' \u{1B}[A \u{03} é 日本") == "python -c 'a b c d'  [A   é 日本")
 }
+
+@Test func oneMessageTellsTheAgentAboutLowMemoryAndAboutALimit() {
+    var config = Config()
+    config.recorderEnabled = false
+    let owned = job(gb: 5)
+    var runner = Runner(config: config, directory: temporaryDirectory())
+    #expect(runner.agentMessage(owned).hasPrefix("[oomguard] This Mac is running low on memory. Manage the job you started or it will be killed."))
+    #expect(runner.agentMessage(owned, limit: "agent job over 6GB").contains("Close to a memory limit: agent job over 6GB."))
+
+    config.agentMessage = "{reason}|{size}|{pgid}|{command}"
+    runner = Runner(config: config, directory: temporaryDirectory())
+    #expect(runner.agentMessage(owned) == "This Mac is running low on memory|5.0GB|401|timeout python3 make_dataset.py")
+}

@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import OOMGuardCore
 
-let version = "0.2.1"
+let version = "0.3.0"
 
 let usage = """
 oomguard \(version): an early OOM killer for macOS.

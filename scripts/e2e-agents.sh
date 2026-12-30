@@ -110,7 +110,7 @@ eventually gone smaller || fail "the smaller job could not be cleaned up"
 bash -c 'exec -a claude bash -c "set -m; \"$1\" near 1 300 & wait; true"' _ "$POOL" 2>/dev/null &
 eventually logged "claude: .*$POOL near" "$WORK/told" || fail "the agent was not told that its job is near the limit"
 sleep 1.5  # three more samples, which must not repeat it
-grep "claude: .*close to being killed.*$POOL near" "$WORK/told" | wc -l | grep -qw 1 || fail "the agent was not told once that its job is near the limit"
+grep "claude: .*Close to a memory limit.*$POOL near" "$WORK/told" | wc -l | grep -qw 1 || fail "the agent was not told once that its job is near the limit"
 running near || fail "a job under its limit was killed"
 
 running bystander || fail "a process no agent started was killed"

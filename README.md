@@ -30,7 +30,8 @@ Once a second, straight from the kernel (no subprocesses):
 
 ```
 warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size, or critical pressure for 2 seconds
-        → notification, and a message typed into the tmux pane of the agent that owns the biggest job
+        → notification, and a message typed into the tmux pane of the agent that owns the biggest job:
+          manage it or it will be killed (your own words: `message` under `[agents]`)
 
         (occupancy and "full in" count only while free memory ≤ 40% or pressure is raised)
 

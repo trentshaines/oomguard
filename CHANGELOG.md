@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-30)
 
 - **Fixed: on macOS 15 the compressor always read 0% full**, so the occupancy and time-to-full
   triggers never fired; only the swap and pressure triggers worked. That macOS uses other names for
@@ -8,6 +8,8 @@
   estimated. If no reading is available, the guard and `oomguard status` now say so.
 - Critical memory pressure now warns, two readings in; it used to kill after 10 seconds without a word
   to the agent that started the job.
+- The warning to an agent is shorter and asks it to keep the work going within healthy memory, not
+  only to stop. `agents.message` sets the text, now for warnings about a limit too, with `{reason}`.
 - Messages about a job run through `zsh -c ...`, as agents do, name the program that uses the memory.
 - `agents.job_max_gb` and `agents.total_max_gb` limit what coding agents start, whatever the rest of
   the Mac is doing; `agents.only` turns every other trigger off. Orphans are recognised by their
@@ -17,7 +19,8 @@
   pane, and through the `on_agent_job` hook.
 - When any trigger kills a job that a coding agent started, the reason is also written to the job's
   standard error, if that is a file the job has open for writing. The command in it is on one line.
-- When the room for swap cannot be read (a failed `statfs` of the VM volume or a failed
+  The guard checks that it is still the same file (by Sean Brandt).
+- By Sean Brandt: when the room for swap cannot be read (a failed `statfs` of the VM volume or a failed
   `vm.swapusage`), the swap headroom triggers and the warning stay off, where a failed reading
   used to count as a full disk and fire on each sample. The log says once that the room is unknown
   and once that it is back, `samples.tsv` leaves `headroom_gb` empty, and `status` says so.
