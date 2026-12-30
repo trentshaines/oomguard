@@ -67,4 +67,4 @@ Why these signals and not "memory pressure" or "free memory": [docs/RESEARCH.md]
   but under an extreme fill it can still be starved. `oomguard exec --max-gb` does not have that
   weakness.
 
-The projects oomguard learned from are in the [README](../README.md#credits).
+The projects oomguard learned from are in the [README](../README.md#inspiration-and-credits).

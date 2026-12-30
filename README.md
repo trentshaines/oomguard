@@ -114,7 +114,7 @@ occupancy and "full in" count only while memory is tight
 Every reading and trigger is in [How it works](docs/HOW-IT-WORKS.md). The kernel source, crash reports and
 measurements behind them are in [the research notes](docs/RESEARCH.md).
 
-## Credits
+## Inspiration and credits
 
 | | Idea | In oomguard |
 |---|---|---|
