@@ -294,3 +294,17 @@ func limitWarnings(_ config: Config = Config(), seconds: Int = 1, _ sizes: (Int)
     #expect(outcome.warns == 0)
     #expect(outcome.victimLookups == 0)
 }
+
+/// Seen in a virtual Mac with 8GB: pressure was critical while swap was still nearly empty, so the
+/// job was killed after 10 seconds and the agent that started it was never warned.
+@Test func criticalPressureWarnsTheAgentBeforeItKills() {
+    let owned = job(agent: Agent(pid: 7, name: "claude", tty: nil))
+    let early = simulate(seconds: 6, victim: owned) { t in reading(t, pressure: .critical) }
+    #expect(early.warns == 1 && early.agentMessages == 1 && early.kills.isEmpty)
+    #expect(simulate(seconds: 30, victim: owned) { t in reading(t, pressure: .critical) }.kills.first?.time ?? 0 >= 8)
+}
+
+@Test func oneCriticalReadingIsNotWorthAWarning() {
+    let outcome = simulate(seconds: 60) { t in reading(t, pressure: t == 20 ? .critical : .normal) }
+    #expect(outcome.warns == 0 && outcome.agentMessages == 0)
+}

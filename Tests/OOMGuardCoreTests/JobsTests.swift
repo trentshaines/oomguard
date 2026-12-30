@@ -212,3 +212,16 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     #expect(KillNotes.answer(hookInput: input) == nil)  // told once
     #expect(KillNotes.path("../../etc/passwd") == nil)
 }
+
+@Test func aWrappedCommandIsNamedByTheProgramThatUsesTheMemory() {
+    let arguments: [Int32: [String]] = [
+        500: ["/bin/zsh", "-c", "source snapshot.sh && eval 'python3 train.py --workers 8'"],
+        501: ["python3", "train.py", "--workers", "8"],
+        600: ["/bin/zsh", "build.sh"], 601: ["cc1"],
+    ]
+    let jobs = Jobs.build(
+        processes: [proc(500, ppid: 300, pgid: 500, "zsh"), proc(501, ppid: 500, pgid: 500, "Python", gb: 5),
+                    proc(600, ppid: 300, pgid: 600, "zsh"), proc(601, ppid: 600, pgid: 600, "cc1", gb: 3)],
+        ownPgid: 1, minBytes: 2 * GB, rules: Rules(Config())) { arguments[$0] ?? [] }
+    #expect(jobs.map(\.command) == ["python3 train.py --workers 8", "/bin/zsh build.sh"])
+}
