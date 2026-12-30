@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         # Apple Silicon and Intel.
-        os: [macos-15, macos-15-intel]
+        # macOS 26 renamed the readings oomguard depends on, so test both sides of that.
+        os: [macos-26, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

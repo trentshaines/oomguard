@@ -145,8 +145,12 @@ case "run":
 case "status":
     let runner = Runner(config: config)
     let s = System.signals()
-    print("compressor:    \(Int(s.occupancy * 100))% full (segments \(Int(s.segments * 100))%, pages \(Int(s.pages * 100))%); "
-          + "the kernel gives up at 98%, oomguard kills at \(Int(config.killOccupancy * 100))%")
+    let compressor = System.compressor()
+    func share(_ fraction: Double?) -> String { fraction.map(percent) ?? "unknown" }
+    print("compressor:    " + (compressor.readable
+        ? "\(Int(s.occupancy * 100))% full (segments \(share(compressor.segments))\(compressor.segmentsEstimated ? " estimated" : ""), pages \(share(compressor.pages))); "
+            + "the kernel gives up at 98%, oomguard kills at \(Int(config.killOccupancy * 100))%"
+        : "UNREADABLE: \(Runner.compressorUnreadable)"))
     print("swap:          \(gb(s.swapUsed)) used, \(gb(s.headroom)) of headroom; oomguard kills under \(config.killHeadroomGB)GB")
     let tight = s.pressure > .normal || Double(s.level) <= config.tightFreeRAM * 100
     print("pressure:      \(s.pressure), \(s.level)% of memory free (kern.memorystatus_level); "
