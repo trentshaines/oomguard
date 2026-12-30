@@ -168,14 +168,16 @@ public final class Runner {
     /// a pipe, so the reason is left for `oomguard codex-hook`.
     func tellAgent(_ job: Job, reasons: String) {
         guard job.startedByAgent || job.agent != nil else { return }
-        let message = "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, "
-            + "most of it in: \(job.command.prefix(160)). Do not rerun it as is; use fewer parallel workers or less memory."
+        let message = killMessage(job, reasons: reasons)
         if let toolCall = job.toolCall { KillNotes.leave(message, toolCall: toolCall) }
-        guard let path = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
-        let fd = open(path, O_WRONLY | O_APPEND | O_NOFOLLOW)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        _ = "\n\(message)\n".withCString { write(fd, $0, strlen($0)) }
+        guard let file = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
+        System.append("\n\(message)\n", to: file)
+    }
+
+    /// The job's command line is part of the note, and may hold anything: it stays on one line.
+    func killMessage(_ job: Job, reasons: String) -> String {
+        "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, most of it in: "
+            + "\(Runner.typeable(String(job.command.prefix(160)))). Do not rerun it as is; use fewer parallel workers or less memory."
     }
 
     // MARK: agents

@@ -134,13 +134,36 @@ public enum System {
         return (args, environment)
     }
 
-    /// The regular file that `pid` has open as standard error, if it is one.
-    static func standardErrorFile(_ pid: Int32) -> String? {
+    /// A file that a process has open, as the kernel names it.
+    struct OpenFile: Equatable {
+        var path: String
+        var device: UInt32
+        var inode: UInt64
+    }
+
+    /// The regular file that `pid` has open for writing as `descriptor`, if it is one. A process can
+    /// have any file it can read as standard error, so only one it writes to counts.
+    static func standardErrorFile(_ pid: Int32, descriptor: Int32 = STDERR_FILENO) -> OpenFile? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
-        guard proc_pidfdinfo(pid, STDERR_FILENO, PROC_PIDFDVNODEPATHINFO, &info, size) == size,
-              info.pvip.vip_vi.vi_stat.vst_mode & S_IFMT == S_IFREG else { return nil }
-        return withUnsafeBytes(of: &info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size,
+              info.pfi.fi_openflags & UInt32(FWRITE) != 0 else { return nil }
+        let status = info.pvip.vip_vi.vi_stat
+        guard status.vst_mode & S_IFMT == S_IFREG else { return nil }
+        let path = withUnsafeBytes(of: &info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return OpenFile(path: path, device: status.vst_dev, inode: status.vst_ino)
+    }
+
+    /// Appends `text` to `file`, unless its path now names another file than the one the process has open.
+    /// The open does not wait: a pipe with no reader at that path would hold the guard.
+    static func append(_ text: String, to file: OpenFile) {
+        let fd = open(file.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var status = stat()
+        guard fstat(fd, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+              UInt32(bitPattern: status.st_dev) == file.device, status.st_ino == file.inode else { return }
+        _ = text.withCString { write(fd, $0, strlen($0)) }
     }
 }
 

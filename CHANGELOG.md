@@ -16,7 +16,7 @@
 - An agent whose job reaches 80% of one of those limits (`agents.warn_at`) is told so in its tmux
   pane, and through the `on_agent_job` hook.
 - When any trigger kills a job that a coding agent started, the reason is also written to the job's
-  standard error, if that is a file.
+  standard error, if that is a file the job has open for writing. The command in it is on one line.
 
 Thanks to Sean Brandt ([@seanb4t](https://github.com/seanb4t)), who wrote these changes in the seanb4t/oomguard fork:
 
