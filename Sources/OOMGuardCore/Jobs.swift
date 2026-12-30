@@ -31,23 +31,32 @@ public struct Job: Equatable, Sendable {
     /// The agent's id for the tool call that ran this job, if it passes one on.
     public var toolCall: String?
 
-    /// Kill order, like oom_score_adj collapsed to three bands.
-    public enum Tier: Int, Comparable, Sendable {
-        case avoid = 0, normal = 1, prefer = 2
-        public static func < (a: Tier, b: Tier) -> Bool { a.rawValue < b.rawValue }
-    }
+    /// What the rules say about a job: `oom_score_adj` in three words instead of a number.
+    public enum Tier: Sendable { case avoid, normal, prefer }
 }
 
 public struct Rules: Sendable {
     let prefer: [NSRegularExpression]
     let avoid: [NSRegularExpression]
     let never: [NSRegularExpression]
+    let bias: Double
 
     public init(_ config: Config) {
         func compile(_ patterns: [String]) -> [NSRegularExpression] { patterns.compactMap { try? NSRegularExpression(pattern: $0) } }
         prefer = compile(config.prefer)
         avoid = compile(config.avoid)
         never = compile(config.never)
+        bias = config.victimBias
+    }
+
+    /// The badness score; the highest is killed. It is the job's size, multiplied by `bias` for
+    /// `prefer` and divided by it for `avoid`, so that a rule can be outweighed by enough memory.
+    public func score(_ job: Job) -> Double {
+        switch job.tier {
+        case .prefer: Double(job.bytes) * bias
+        case .normal: Double(job.bytes)
+        case .avoid: Double(job.bytes) / bias
+        }
     }
 
     /// nil means never kill.
@@ -63,10 +72,10 @@ public struct Rules: Sendable {
 }
 
 public enum Jobs {
-    /// Groups `processes` into jobs at least `minBytes` big, largest kill-candidate first.
+    /// Groups `processes` into jobs at least `minBytes` big, highest score first.
     ///
     /// A coding agent (one of `names`) is a job of its own. Whatever shares its process group, such as
-    /// an MCP server, is another, and goes first: agents rank with `avoid` unless a rule names them.
+    /// an MCP server, is another. An agent counts as `avoid` unless a rule names it.
     ///
     /// `programs` and `arguments` are only called for groups of that size, so a scan stays cheap.
     public static func build(
@@ -115,7 +124,7 @@ public enum Jobs {
                 jobs.append(job(rest, leader: leader, tier: tier, whole: false))
             }
         }
-        return jobs.sorted { ($0.tier, $0.bytes) > ($1.tier, $1.bytes) }
+        return jobs.sorted { rules.score($0) > rules.score($1) }
     }
 
     /// The process that speaks for a group in the rules: its leader or, once that has exited, the biggest.

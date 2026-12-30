@@ -5,8 +5,10 @@
 - **Fixed: a system-wide kill could take the coding agent with the job** when both were in one process group, as
   with an MCP server. The agent and its shell are now left out, and `never` rules hold for each
   process beside an agent.
-- An agent that is itself big is killed only when no other job qualifies, as if it matched `avoid`.
-  `prefer` and `never` rules for it still apply.
+- **Changed: `prefer` and `avoid` weigh a job's size instead of overriding it.** A `prefer` job counts as 4 times
+  its size and an `avoid` job as a quarter, so a 3 GB job is no longer killed before a 40 GB one you would
+  rather keep. `victim.bias` sets the factor; 1000 gives the old strict order. `never` is unchanged.
+- A coding agent itself counts as `avoid`, unless a `prefer` or `never` rule names it.
 - The notification after a kill gives the reason. It used to say that the Mac was running out of memory even
   when a job had passed an agent limit.
 

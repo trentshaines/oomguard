@@ -227,6 +227,7 @@ case "config":
     min_size_gb:               \(config.minSizeGB)
     prefer:                    \(config.prefer)
     avoid:                     \(config.avoid)
+    bias:                      \(config.victimBias)
     never:                     \(config.never)
     term_seconds:              \(config.termSeconds)
     agents:                    \(config.agentsEnabled ? "\(config.agentNames)" : "off")

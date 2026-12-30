@@ -40,10 +40,12 @@ public struct Config: Equatable, Sendable {
     // [victim]
     /// Jobs smaller than this are never killed: they cannot be what is breaking the machine.
     public var minSizeGB: Double = 2
-    /// Command-line regexes. Matching jobs are killed before any others (oom_score_adj > 0).
+    /// Command-line regexes. Matching jobs count as `victimBias` times their size (oom_score_adj > 0).
     public var prefer: [String] = []
-    /// Matching jobs are killed only when nothing else qualifies (oom_score_adj < 0).
+    /// Matching jobs count as their size divided by `victimBias` (oom_score_adj < 0).
     public var avoid: [String] = []
+    /// How many times bigger a `prefer` job counts, and how many times smaller an `avoid` job.
+    public var victimBias: Double = 4
     /// Matching jobs are never killed (oom_score_adj = -1000). Matched against the
     /// group leader's name and full command line.
     public var never: [String] = Config.defaultNever
@@ -193,6 +195,7 @@ extension Config {
         minSizeGB = try number("victim.min_size_gb", minSizeGB)
         prefer = try strings("victim.prefer", prefer)
         avoid = try strings("victim.avoid", avoid)
+        victimBias = try number("victim.bias", victimBias)
         never = try strings("victim.never", never) + strings("victim.never_extra", [])
         termSeconds = try number("kill.term_seconds", termSeconds)
         agentsEnabled = try bool("agents.enabled", agentsEnabled)
@@ -215,6 +218,7 @@ extension Config {
         if let unknown = values.keys.sorted().first {
             throw ConfigError(description: "unknown key \(unknown)")
         }
+        guard victimBias >= 1 else { throw ConfigError(description: "victim.bias must be at least 1") }
         for pattern in prefer + avoid + never where (try? NSRegularExpression(pattern: pattern)) == nil {
             throw ConfigError(description: "invalid regex \(pattern)")
         }

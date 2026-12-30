@@ -82,3 +82,8 @@ import Testing
     #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[agents]\njob_max_gb = -1")) }
     #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[agents]\nwarn_at = 80")) }
 }
+
+@Test func aBiasUnderOneWouldTurnTheRulesAround() throws {
+    #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[victim]\nbias = 0.5")) }
+    #expect(try Config(toml: parseTOML("[victim]\nbias = 1000")).victimBias == 1000)
+}

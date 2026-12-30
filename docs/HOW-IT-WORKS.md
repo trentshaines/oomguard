@@ -17,8 +17,8 @@ seconds before that happens.
    backstop.
 3. **It kills jobs, not processes.** All workers of a job go together, so none is left to start more.
 4. **The job goes before the agent.** An agent is never part of the job it started, even in the same
-   process group. An agent that is itself over `min_size_gb` ranks with `avoid`: it goes only when no
-   other job qualifies. Your `prefer` and `never` rules come first.
+   process group. The agent itself counts as a quarter of its size (`avoid`), so it goes only if nothing
+   else is over a quarter as big. Your `prefer` and `never` rules for it come first.
 5. **It warns when it can and explains when it kills.** A warning needs a way to reach the agent (tmux or
    your `on_agent_job` hook) and time to act on it. It never delays a kill.
 6. **All agents are treated alike.** What differs between them is a line each in `KnownAgent`: a name and the
@@ -61,6 +61,8 @@ kill    occupancy ≥ 92% or headroom < 2 GB                      immediately
   froze with an earlier version of this guard watching.)
 - **It runs as you, never as root,** and only considers your processes. Terminals, tmux, Finder
   and the Dock are never killed; `prefer`, `avoid` and `never` rules adjust the rest.
+- **Rules weigh, they don't rank.** Each job scores its size; `prefer` multiplies that by 4 and `avoid` divides
+  it by 4 (`bias`), so a 3 GB build does not die for a 40 GB job you would rather keep. `never` is absolute.
 - **Everything is recorded.** One line per second in `~/.local/state/oomguard/samples.tsv`, and
   every warning and kill with its reason in `events.log`. A gap in the samples means the guard
   itself was not running.

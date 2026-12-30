@@ -52,10 +52,12 @@ func build(_ processes: [ProcessInfoRecord], _ config: Config = Config(), minGB:
 
 @Test func preferAvoidAndNeverReorderCandidates() {
     var config = Config()
+    config.victimBias = 1000  // a strict order
     config.avoid = ["make_dataset"]
     #expect(build(crash, config).map(\.pgid) == [900, 401])  // avoided job goes last despite its size
 
     config = Config()
+    config.victimBias = 1000
     config.prefer = ["OrbStack"]
     #expect(build(crash, config).first?.pgid == 900)
 
@@ -239,8 +241,21 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     #expect(job.bytes == 31 * GB)
 }
 
-@Test func anAgentIsTheLastToGo() {
-    let leaking = [proc(300, ppid: 1, pgid: 300, "claude", gb: 40), proc(900, ppid: 1, pgid: 900, "small", gb: 3)]
+@Test func rulesWeighTheSizeOfAJob() {
+    func order(_ sizes: (Double, Double), _ change: (inout Config) -> Void) -> [Int32] {
+        var config = Config()
+        change(&config)
+        return build([proc(10, ppid: 1, pgid: 10, "ruled", gb: sizes.0), proc(20, ppid: 1, pgid: 20, "other", gb: sizes.1)], config).map(\.pgid)
+    }
+    #expect(order((6, 3)) { $0.avoid = ["ruled"] } == [20, 10])
+    #expect(order((40, 3)) { $0.avoid = ["ruled"] } == [10, 20])  // too big to spare
+    #expect(order((3, 10)) { $0.prefer = ["ruled"] } == [10, 20])
+    #expect(order((3, 40)) { $0.prefer = ["ruled"] } == [20, 10])
+    #expect(order((6, 3)) { $0.avoid = ["ruled"]; $0.victimBias = 1 } == [10, 20])
+}
+
+@Test func anAgentCountsAsAvoid() {
+    let leaking = [proc(300, ppid: 1, pgid: 300, "claude", gb: 10), proc(900, ppid: 1, pgid: 900, "small", gb: 3)]
     #expect(build(leaking).map(\.pgid) == [900, 300])
     #expect(build([leaking[0]]).map(\.targets) == [[]])  // alone, it goes as a group
 
