@@ -45,15 +45,18 @@ Paste this into Claude Code, Codex or any other coding agent:
 Install oomguard on this Mac. It kills runaway jobs before memory runs out.
 Docs: https://github.com/trentshaines/oomguard
 
-1. Run `brew install trentshaines/tap/oomguard`. If Homebrew or Swift 6 is missing, tell me what
-   is needed and stop.
-2. Run `oomguard status` and show me which job it would kill right now. If that is something I
-   would not want killed, suggest a `never_extra` or `avoid` rule for ~/.config/oomguard/config.toml.
-3. Run `oomguard config`. If it lists `agents.job_max_gb`, ask whether I want a memory limit on
-   what coding agents start, and suggest one that fits this Mac's RAM.
-4. Show me any config change before you write it, keep what is already in the file, and check the
-   result with `oomguard config`.
-5. Run `brew services start oomguard`, then confirm that `oomguard status` says the guard is running.
+1. Run `brew install trentshaines/tap/oomguard`. If Homebrew or Swift 6 is
+   missing, tell me what is needed and stop.
+2. Run `oomguard status` and show me which job it would kill right now. If I
+   would not want that one killed, suggest a `never_extra` or `avoid` rule for
+   ~/.config/oomguard/config.toml.
+3. Run `oomguard config`. If it lists `agents.job_max_gb`, ask whether I want a
+   memory limit on what coding agents start, and suggest one that fits this
+   Mac's RAM.
+4. Show me any config change before you write it, keep what is already in the
+   file, and check the result with `oomguard config`.
+5. Run `brew services start oomguard`, then confirm that `oomguard status` says
+   the guard is running.
 
 Do not use sudo, and do not fill memory to test it.
 ```
@@ -72,7 +75,7 @@ The defaults need no config. To change them, edit `~/.config/oomguard/config.tom
 
 ```toml
 [agents]
-job_max_gb = 6                 # give each command an agent starts a memory limit
+job_max_gb = 6                 # memory limit for each command an agent starts
 message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own words
 
 [victim]
