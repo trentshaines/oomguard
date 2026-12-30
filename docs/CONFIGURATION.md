@@ -2,6 +2,7 @@
 
 - [The config file](#the-config-file)
 - [Limit only what coding agents start](#limit-only-what-coding-agents-start)
+- [Other agents](#other-agents)
 - [Prevent instead of kill](#prevent-instead-of-kill)
 - [Install from source](#install-from-source)
 
@@ -74,6 +75,25 @@ was 4.</sub>
 
 Usage is sampled once a second, so a job can pass its limit briefly. Without `only`, the limits work
 alongside the system-wide triggers.
+
+## Other agents
+
+oomguard knows Claude Code and Codex. For Antigravity or any other command-line agent, add the name of its
+program. The list replaces the default, so keep the two that are there:
+
+```toml
+[agents]
+names = ["claude", "codex", "antigravity"]
+```
+
+- **The name is the program that runs,** not the command you type: `agy` starts a program called
+  `antigravity`. `ps -axo pid,comm,args` shows it.
+- **Agents that are scripts** can show up as `node` or `python`, and are then not recognised. Don't add
+  those names: everything they run would count as an agent's.
+- **Warnings** are typed into the agent's tmux pane and submitted with Enter, so its prompt has to accept that.
+- **After a kill,** the reason goes to the command's standard error if that is a file, as in Claude Code.
+
+Jobs of agents that are not listed are still killed when memory runs out, but without a warning.
 
 ## Prevent instead of kill
 
