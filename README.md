@@ -6,10 +6,12 @@ Linux-inspired memory protection for agentic development. oomguard warns Claude 
 Antigravity, and other configured coding agents, then kills the biggest runaway job before
 memory exhaustion freezes your Mac.
 
-![Two 8 GB Macs run the same job. Without oomguard, memory pressure turns red and the screen freezes. With oomguard, the job is killed and the Mac keeps working.](assets/side-by-side.gif)
+![Claude Code runs the same job on two 8 GB Macs. Without oomguard, memory climbs to 26 GB and the Mac freezes. With oomguard, Claude is warned, stops the job itself, and the Mac is fine.](assets/demo.gif)
 
-<sub>Two real runs of a script that eats memory, in an 8 GB macOS virtual machine, recorded separately and lined
-up. oomguard ran on its default settings. Slow parts are sped up, as marked.</sub>
+<sub>Real Claude Code sessions in 8 GB macOS virtual machines, recorded separately and redrawn from their
+terminal text and memory readings. The job is a test script built to use a lot of memory. oomguard ran on its
+default settings. It warned Claude in all four such runs: Claude stopped the job in time in three, and oomguard
+killed it in the fourth.</sub>
 
 When a job asks for more memory than a Mac has, macOS does not kill it. It compresses memory,
 grows swap, pauses your apps behind a "Your system has run out of application memory" dialog,
