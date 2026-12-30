@@ -34,8 +34,8 @@ Docs: https://github.com/trentshaines/oomguard
 ## What it does
 
 1. **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
-2. **Warns the agent that started the job.** Claude Code and Codex get this in their tmux pane
-   ([add other agents](docs/CONFIGURATION.md#other-agents) by name):
+2. **Warns the agent that started the job.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw,
+   Hermes and [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
    > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
    > Mac's memory first; keep the work going if practical.
 3. **Kills the biggest job if memory keeps filling,** with all its workers, and leaves the agent running.

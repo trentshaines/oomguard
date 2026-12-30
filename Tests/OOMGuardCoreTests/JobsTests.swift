@@ -87,7 +87,7 @@ let session: [ProcessInfoRecord] = [
 
 func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), marked: Set<Int32> = []) -> [Job] {
     Jobs.startedByAgents(processes: processes, ownPgid: 1, rules: Rules(config), names: ["claude", "codex"],
-                         launch: { Launch(executable: argv[$0.pid]?.first ?? "", markedByAgent: marked.contains($0.pid)) },
+                         launch: { Launch(executable: argv[$0.pid]?.first ?? "", programs: AgentNames.programs(in: argv[$0.pid] ?? []), markedByAgent: marked.contains($0.pid)) },
                          arguments: { argv[$0] ?? [] })
 }
 

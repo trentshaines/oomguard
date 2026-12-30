@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- 17 more coding agents are recognised by default, among them opencode, Gemini CLI, Antigravity, Copilot
+  CLI, Cursor's agent, OpenClaw and Hermes. It used to be Claude Code and Codex only.
+- Agents that are `node` or `python` scripts are recognised by the name of the script, also when they
+  run as a background service.
+
 ## 0.3.0 (2026-12-30)
 
 - **Fixed: on macOS 15 the compressor always read 0% full**, so the occupancy and time-to-full
