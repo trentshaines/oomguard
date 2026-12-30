@@ -82,10 +82,55 @@ message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own
 avoid = ["OrbStack"]           # Docker goes last
 ```
 
+## Under the hood
+
+**Why macOS lets this happen.** When memory runs out, macOS compresses it, grows swap and pauses your apps.
+Its own killer only takes a process that alone holds over half of all compressed memory, so a job spread
+over ten workers is never chosen. The Mac freezes until a watchdog reboots it.
+
+**Why not just watch memory pressure?** Because it ignores swap. On our 24 GB test Mac it read *normal* with
+12.8 GB of swap in use. oomguard reads what the kernel itself gives up on: at 98% of the memory compressor's
+limit it declares memory exhausted, and crash logs say `100% of segments limit (BAD)`.
+
+```
+warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size, or critical pressure for 2 seconds
+        → notification, and a message typed into the tmux pane of the agent that owns the biggest job:
+          manage it or it will be killed (your own words: `message` under `[agents]`)
+
+        (occupancy and "full in" count only while free memory ≤ 40% or pressure is raised)
+
+kill    occupancy ≥ 92% or headroom < 2 GB                      immediately
+        occupancy ≥ 85%, full in < 60 s, or headroom < 4 GB     after 2 seconds
+        critical pressure                                        after 10 accumulated seconds
+        → SIGSTOP then SIGKILL the biggest job, wait for it to exit, let memory settle
+```
+
+- **A job is a process group.** A ten-worker pool is one job, separate from the agent that launched it. One
+  signal reaches every worker, so a pool can't respawn its way past the kill.
+- **Strikes leak, they don't reset.** A bad reading adds a strike and a clean one removes half, so a
+  flickering signal still adds up. An earlier version wanted continuous pressure, and the Mac froze with the
+  guard watching.
+- **It gets out of the kernel's way.** oomguard is a small native Swift binary that reads the kernel directly
+  and moves itself out of the priority band macOS kills first.
+
+Every reading and trigger is in [How it works](docs/HOW-IT-WORKS.md). The kernel source, crash reports and
+measurements behind them are in [the research notes](docs/RESEARCH.md).
+
+## Inspiration and credit
+
+| | Idea | In oomguard |
+|---|---|---|
+| Linux kernel OOM killer | badness score, `oom_score_adj` | `prefer` / `avoid` / `never` tiers |
+| [earlyoom] | act before the kernel does; `--prefer` / `--avoid`; kill the process group | the whole premise |
+| [systemd-oomd], [oomd] | measure the cost of the shortage, kill a whole group | process groups, fill-rate trigger |
+| [nohang] | config file, notifications, hooks, compressed-swap awareness | TOML config, hooks, occupancy |
+| Android lmkd | short windows, wait for the victim before killing again | 1 s sampling, settle period |
+| [macos-oom-guard] | months of field notes on how a macOS guard fails | leaky-bucket strikes, group kills, SIGKILL, logging |
+
 ## Learn more
 
 - [**Configuration**](docs/CONFIGURATION.md): agent limits, hooks, rules, hard caps, installing from source
-- [**How it works**](docs/HOW-IT-WORKS.md): every trigger, what oomguard can't do, and the projects it learned from
+- [**How it works**](docs/HOW-IT-WORKS.md): every reading and trigger, and what oomguard can't do
 - [**Research**](docs/RESEARCH.md): what actually crashes a Mac that is out of memory, with measurements
 - [**Contributing**](CONTRIBUTING.md) · [**Changelog**](CHANGELOG.md)
 
@@ -104,3 +149,9 @@ the job. The Mac stayed up in all of them.
 </details>
 
 MIT licensed.
+
+[earlyoom]: https://github.com/rfjakob/earlyoom
+[systemd-oomd]: https://www.freedesktop.org/software/systemd/man/latest/systemd-oomd.service.html
+[oomd]: https://github.com/facebookincubator/oomd
+[nohang]: https://github.com/hakavlad/nohang
+[macos-oom-guard]: https://github.com/fl4p/macos-oom-guard

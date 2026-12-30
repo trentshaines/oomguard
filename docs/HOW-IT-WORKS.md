@@ -67,19 +67,4 @@ Why these signals and not "memory pressure" or "free memory": [docs/RESEARCH.md]
   but under an extreme fill it can still be starved. `oomguard exec --max-gb` does not have that
   weakness.
 
-## Inspiration and credit
-
-| | Idea | In oomguard |
-|---|---|---|
-| Linux kernel OOM killer | badness score, `oom_score_adj` | `prefer` / `avoid` / `never` tiers |
-| [earlyoom] | act before the kernel does; `--prefer` / `--avoid`; kill the process group | the whole premise |
-| [systemd-oomd], [oomd] | measure the cost of the shortage, kill a whole group | process groups, fill-rate trigger |
-| [nohang] | config file, notifications, hooks, compressed-swap awareness | TOML config, hooks, occupancy |
-| Android lmkd | short windows, wait for the victim before killing again | 1 s sampling, settle period |
-| [macos-oom-guard] | months of field notes on how a macOS guard fails | leaky-bucket strikes, group kills, SIGKILL, logging |
-
-[earlyoom]: https://github.com/rfjakob/earlyoom
-[systemd-oomd]: https://www.freedesktop.org/software/systemd/man/latest/systemd-oomd.service.html
-[oomd]: https://github.com/facebookincubator/oomd
-[nohang]: https://github.com/hakavlad/nohang
-[macos-oom-guard]: https://github.com/fl4p/macos-oom-guard
+The projects oomguard learned from are in the [README](../README.md#inspiration-and-credit).
