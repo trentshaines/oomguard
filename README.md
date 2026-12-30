@@ -1,6 +1,6 @@
 <h1 align="center">oomguard</h1>
 
-<p align="center"><b>Stops your coding agent from freezing your Mac.</b></p>
+<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Stops your coding agent from freezing your Mac.</p>
 
 <p align="center">
   <a href="https://github.com/trentshaines/oomguard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/trentshaines/oomguard?style=flat-square&color=1e7a48&label=release"></a>
