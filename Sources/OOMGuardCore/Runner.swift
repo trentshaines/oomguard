@@ -13,6 +13,8 @@ public final class Runner {
     var launches: [LaunchKey: Launch] = [:]
     struct LaunchKey: Hashable { let pid: Int32, started: UInt64, name: String }
     static let launchSettlesAfter: Double = 30
+    /// True while the last reading gave no room for swap.
+    var swapRoomUnknown = false
     /// Overrides applied to every reading (for testing rules and hooks without a memory crisis).
     let simulate: ((inout Signals) -> Void)?
 
@@ -54,6 +56,7 @@ public final class Runner {
         autoreleasepool {
             var signals = System.signals()
             simulate?(&signals)
+            noteSwapRoom(signals)
             let tick = engine.step(signals) { self.candidates().first }
             let eventful = !tick.actions.isEmpty
             recorder.record(tick.sample, top: tick.top, durable: eventful)
@@ -100,6 +103,14 @@ public final class Runner {
 
     func log(_ message: String) { recorder.event(message) }
 
+    /// Writes one line when the room for swap stops being readable, and one when it is back.
+    func noteSwapRoom(_ signals: Signals) {
+        guard (signals.headroom == nil) != swapRoomUnknown else { return }
+        swapRoomUnknown.toggle()
+        log(swapRoomUnknown ? "the room for swap cannot be read; the swap headroom triggers are off until it can"
+                            : "the room for swap can be read again; the swap headroom triggers are on")
+    }
+
     func perform(_ action: Action, sample: Sample) {
         switch action {
         case .log(let message):
@@ -126,7 +137,7 @@ public final class Runner {
 
     func kill(_ job: Job, reasons: String, immediate: Bool, sample: Sample) {
         let s = sample.signals
-        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(gb(s.headroom)), pressure \(s.pressure)"
+        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(s.headroom.map(gb) ?? "unknown"), pressure \(s.pressure)"
         if config.dryRun {
             log("DRY RUN would kill \(describe(job)) [\(state)]")
             notify("Would kill \(short(job)) (\(gb(job.bytes))). Dry run: nothing was killed.")

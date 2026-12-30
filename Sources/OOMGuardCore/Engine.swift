@@ -134,13 +134,15 @@ public struct Engine: Sendable {
     var arms: [Arm] {
         if config.agentsOnly { return [] }
         let gb = 1_073_741_824.0
+        // An unknown room for swap is under no limit: a failed reading starts no kill.
+        let roomUnder: (Sample, Double) -> Bool = { sample, limit in sample.signals.headroom.map { Double($0) < limit } ?? false }
         var arms = [
             Arm(name: "occupancy >= \(percent(config.killOccupancyNow))", strikesNeeded: 1) { $0.tight && $0.signals.occupancy >= config.killOccupancyNow },
-            Arm(name: "swap headroom < \(config.killHeadroomNowGB)GB", strikesNeeded: 1) { Double($0.signals.headroom) < config.killHeadroomNowGB * gb },
+            Arm(name: "swap headroom < \(config.killHeadroomNowGB)GB", strikesNeeded: 1) { roomUnder($0, config.killHeadroomNowGB * gb) },
             Arm(name: "occupancy >= \(percent(config.killOccupancy))", strikesNeeded: 2) { $0.tight && $0.signals.occupancy >= config.killOccupancy },
             // A fast fill from nearly empty is common and harmless; only believe it from half full.
             Arm(name: "full in < \(Int(config.killEtaSeconds))s", strikesNeeded: 2) { $0.tight && $0.eta < config.killEtaSeconds && $0.signals.occupancy >= 0.5 },
-            Arm(name: "swap headroom < \(config.killHeadroomGB)GB", strikesNeeded: 2) { Double($0.signals.headroom) < config.killHeadroomGB * gb },
+            Arm(name: "swap headroom < \(config.killHeadroomGB)GB", strikesNeeded: 2) { roomUnder($0, config.killHeadroomGB * gb) },
         ]
         if config.pressureCriticalSeconds > 0 {
             arms.append(Arm(name: "critical pressure", strikesNeeded: max(config.pressureCriticalSeconds / config.intervalSeconds, 1)) {
@@ -156,7 +158,7 @@ public struct Engine: Sendable {
         var reasons: [String] = []
         if s.tight && s.signals.occupancy >= config.warnOccupancy { reasons.append("compressor \(percent(s.signals.occupancy)) full") }
         if s.tight && s.eta < config.warnEtaSeconds && s.signals.occupancy >= 0.3 { reasons.append("full in about \(Int(s.eta))s") }
-        if Double(s.signals.headroom) < warnHeadroom { reasons.append("\(gb(s.signals.headroom)) of swap headroom left") }
+        if let room = s.signals.headroom, Double(room) < warnHeadroom { reasons.append("\(gb(room)) of swap headroom left") }
         // This kills after `pressureCriticalSeconds`, often long before the triggers above get near;
         // two readings in, because a single one is often a blip.
         if config.pressureCriticalSeconds > 0, s.signals.pressure == .critical, (strikes["critical pressure"] ?? 0) >= 2 {
