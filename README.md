@@ -26,9 +26,8 @@ brew services start oomguard
 **Or paste this into your coding agent:**
 
 ```text
-Install oomguard with Homebrew (trentshaines/tap/oomguard) and start its service.
-Check it with `oomguard status`, then suggest a memory limit for coding agents on
-this Mac. Ask me before changing any config.
+Install oomguard with Homebrew (trentshaines/tap/oomguard), start its service, and
+check that `oomguard status` says the guard is running.
 Docs: https://github.com/trentshaines/oomguard
 ```
 
