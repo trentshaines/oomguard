@@ -1,6 +1,6 @@
 <h1 align="center">oomguard</h1>
 
-<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Stops your coding agent from freezing your Mac.</p>
+<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Also a full system-wide OOM killer: it stops runaway jobs from freezing your Mac, whoever started them.</p>
 
 <p align="center">
   <a href="https://github.com/trentshaines/oomguard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/trentshaines/oomguard?style=flat-square&color=1e7a48&label=release"></a>
@@ -12,9 +12,12 @@
   <a href="assets/demo.mp4"><img alt="Claude Code runs the same job on two 8 GB Macs. Without oomguard, memory climbs to 26.5 GB and the Mac freezes. With oomguard, Claude is warned, stops the job, restarts it with 1 worker, and the training finishes." src="assets/demo.gif" width="100%"></a>
 </p>
 
-Coding agents start big jobs and don't watch your memory. macOS won't stop those jobs either: it swaps,
-stalls, then freezes. oomguard runs in the background, **warns the agent while it can still fix things, and
-kills the job if it doesn't.**
+When a job eats all your memory, macOS doesn't stop it: it swaps, stalls, then freezes. oomguard runs in the
+background and **kills the biggest job before that happens, whoever started it**: you, a script, an app or a
+coding agent.
+
+**If it was an agent, oomguard does more:** it warns the agent while it can still fix things, and can limit
+how much memory agents use.
 
 ## Install
 
@@ -31,24 +34,30 @@ check that `oomguard status` says the guard is running.
 Docs: https://github.com/trentshaines/oomguard
 ```
 
-## What it does
+## Features
 
-1. **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
-2. **Warns the agent that started the job.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw,
-   Hermes and [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
-   > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
-   > Mac's memory first; keep the work going if practical.
-3. **Kills the biggest job if memory keeps filling,** with all its workers, and leaves the agent running.
-   Claude Code sees why in the command's output; Codex needs [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
+**System-wide, for everything you run,** with or without agents:
 
-It isn't only for agents: any runaway job of yours is covered. It runs as you, never as root, and leaves
-terminals, tmux, Finder and the Dock alone.
+- **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
+- **Notifies you** when memory is getting tight.
+- **Kills the biggest job if memory keeps filling,** with all its workers. It runs as you, never as root, and
+  leaves terminals, tmux, Finder and the Dock alone. You choose what goes first, last or never.
+
+**And when a coding agent started the job:**
+
+- **Warns the agent first.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw, Hermes and
+  [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
+  > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
+  > Mac's memory first; keep the work going if practical.
+- **Kills the job, not the agent,** and says why. Claude Code sees it in the command's output; Codex needs
+  [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
+- **Limits what agents use,** if you want: per command, or for all of them together.
 
 > [!NOTE]
-> The warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
+> The agent's warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
 > gets no warning first.
 
-## Try it before trusting it
+## Usage
 
 ```sh
 oomguard status          # readings, biggest jobs, and which one would be killed
@@ -56,7 +65,7 @@ oomguard run --dry-run   # watch for real, but only log what would be killed
 oomguard log             # recent warnings and kills
 ```
 
-## Make it yours
+## Configuration
 
 The defaults need no config. To change them, edit `~/.config/oomguard/config.toml`:
 
@@ -69,7 +78,7 @@ message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own
 avoid = ["OrbStack"]           # Docker goes last
 ```
 
-## Under the hood
+## How it works
 
 **Why macOS lets this happen.** When memory runs out, macOS compresses it, grows swap and pauses your apps.
 Its own killer only takes a process that alone holds over half of all compressed memory, so a job spread
@@ -105,7 +114,7 @@ occupancy and "full in" count only while memory is tight
 Every reading and trigger is in [How it works](docs/HOW-IT-WORKS.md). The kernel source, crash reports and
 measurements behind them are in [the research notes](docs/RESEARCH.md).
 
-## Inspiration and credit
+## Inspiration and credits
 
 | | Idea | In oomguard |
 |---|---|---|
@@ -116,7 +125,7 @@ measurements behind them are in [the research notes](docs/RESEARCH.md).
 | Android lmkd | short windows, wait for the victim before killing again | 1 s sampling, settle period |
 | [macos-oom-guard] | months of field notes on how a macOS guard fails | leaky-bucket strikes, group kills, SIGKILL, logging |
 
-## Learn more
+## Documentation
 
 - [**Configuration**](docs/CONFIGURATION.md): agent limits, hooks, rules, hard caps, installing from source
 - [**How it works**](docs/HOW-IT-WORKS.md): every reading and trigger, and what oomguard can't do
