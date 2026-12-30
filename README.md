@@ -137,20 +137,6 @@ measurements behind them are in [the research notes](docs/RESEARCH.md).
 - [**Research**](docs/RESEARCH.md): what actually crashes a Mac that is out of memory, with measurements
 - [**Contributing**](CONTRIBUTING.md) · [**Changelog**](CHANGELOG.md)
 
-<details>
-<summary><b>How the demo was made</b></summary>
-<br>
-
-Two real Claude Code sessions with the same request, in macOS 15 virtual machines with 8 GB of memory,
-recorded one after the other. oomguard 0.3.0 ran on its default settings. Activity Monitor is filmed; the
-terminal is redrawn from its recorded text. The job is a test script built to use a lot of memory, and with
-1 worker instead of 8 it does less work.
-
-We recorded this version with oomguard twice. Claude stopped the job and finished it smaller both times.
-Agents vary, though: in one of four recordings of an earlier build, Claude was too slow and oomguard killed
-the job. The Mac stayed up in all of them.
-</details>
-
 MIT licensed.
 
 [earlyoom]: https://github.com/rfjakob/earlyoom
