@@ -16,9 +16,20 @@ Coding agents start big jobs and don't watch your memory. macOS won't stop those
 stalls, then freezes. oomguard runs in the background, **warns the agent while it can still fix things, and
 kills the job if it doesn't.**
 
+## Install
+
 ```sh
 brew install trentshaines/tap/oomguard
 brew services start oomguard
+```
+
+**Or paste this into your coding agent:**
+
+```text
+Install oomguard with Homebrew (trentshaines/tap/oomguard) and start its service.
+Check it with `oomguard status`, then suggest a memory limit for coding agents on
+this Mac. Ask me before changing any config.
+Docs: https://github.com/trentshaines/oomguard
 ```
 
 ## What it does
@@ -37,30 +48,6 @@ terminals, tmux, Finder and the Dock alone.
 > [!NOTE]
 > The warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
 > gets no warning first.
-
-## Let your agent install it
-
-Paste this into Claude Code, Codex or any other coding agent:
-
-```text
-Install oomguard on this Mac. It kills runaway jobs before memory runs out.
-Docs: https://github.com/trentshaines/oomguard
-
-1. Run `brew install trentshaines/tap/oomguard`. If Homebrew or Swift 6 is
-   missing, tell me what is needed and stop.
-2. Run `oomguard status` and show me which job it would kill right now. If I
-   would not want that one killed, suggest a `never_extra` or `avoid` rule for
-   ~/.config/oomguard/config.toml.
-3. Run `oomguard config`. If it lists `agents.job_max_gb`, ask whether I want a
-   memory limit on what coding agents start, and suggest one that fits this
-   Mac's RAM.
-4. Show me any config change before you write it, keep what is already in the
-   file, and check the result with `oomguard config`.
-5. Run `brew services start oomguard`, then confirm that `oomguard status` says
-   the guard is running.
-
-Do not use sudo, and do not fill memory to test it.
-```
 
 ## Try it before trusting it
 
