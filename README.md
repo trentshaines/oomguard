@@ -1,6 +1,6 @@
 <h1 align="center">oomguard</h1>
 
-<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Stops runaway jobs from freezing your Mac, whoever started them. Warns your coding agent first if it did.</p>
+<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Also a full system-wide OOM killer: it stops runaway jobs from freezing your Mac, whoever started them.</p>
 
 <p align="center">
   <a href="https://github.com/trentshaines/oomguard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/trentshaines/oomguard?style=flat-square&color=1e7a48&label=release"></a>
@@ -36,7 +36,7 @@ Docs: https://github.com/trentshaines/oomguard
 
 ## What it does
 
-**For everything you run,** with or without agents:
+**System-wide, for everything you run,** with or without agents:
 
 - **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
 - **Notifies you** when memory is getting tight.
