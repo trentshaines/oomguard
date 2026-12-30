@@ -34,7 +34,7 @@ check that `oomguard status` says the guard is running.
 Docs: https://github.com/trentshaines/oomguard
 ```
 
-## What it does
+## Features
 
 **System-wide, for everything you run,** with or without agents:
 
@@ -57,7 +57,7 @@ Docs: https://github.com/trentshaines/oomguard
 > The agent's warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
 > gets no warning first.
 
-## Try it before trusting it
+## Usage
 
 ```sh
 oomguard status          # readings, biggest jobs, and which one would be killed
@@ -65,7 +65,7 @@ oomguard run --dry-run   # watch for real, but only log what would be killed
 oomguard log             # recent warnings and kills
 ```
 
-## Make it yours
+## Configuration
 
 The defaults need no config. To change them, edit `~/.config/oomguard/config.toml`:
 
@@ -78,7 +78,7 @@ message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own
 avoid = ["OrbStack"]           # Docker goes last
 ```
 
-## Under the hood
+## How it works
 
 **Why macOS lets this happen.** When memory runs out, macOS compresses it, grows swap and pauses your apps.
 Its own killer only takes a process that alone holds over half of all compressed memory, so a job spread
@@ -114,7 +114,7 @@ occupancy and "full in" count only while memory is tight
 Every reading and trigger is in [How it works](docs/HOW-IT-WORKS.md). The kernel source, crash reports and
 measurements behind them are in [the research notes](docs/RESEARCH.md).
 
-## Inspiration and credit
+## Credits
 
 | | Idea | In oomguard |
 |---|---|---|
@@ -125,7 +125,7 @@ measurements behind them are in [the research notes](docs/RESEARCH.md).
 | Android lmkd | short windows, wait for the victim before killing again | 1 s sampling, settle period |
 | [macos-oom-guard] | months of field notes on how a macOS guard fails | leaky-bucket strikes, group kills, SIGKILL, logging |
 
-## Learn more
+## Documentation
 
 - [**Configuration**](docs/CONFIGURATION.md): agent limits, hooks, rules, hard caps, installing from source
 - [**How it works**](docs/HOW-IT-WORKS.md): every reading and trigger, and what oomguard can't do
