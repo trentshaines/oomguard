@@ -6,11 +6,10 @@ Linux-inspired memory protection for agentic development. oomguard warns Claude 
 Antigravity, and other configured coding agents, then kills the biggest runaway job before
 memory exhaustion freezes your Mac.
 
-![Claude Code starts a training job with 8 workers. oomguard kills it at 4.6 GB, over its 4 GB limit. Claude reads why and finishes the job with 3 workers.](assets/demo.gif)
+![Two 8 GB Macs run the same job. Without oomguard, memory pressure turns red and the screen freezes. With oomguard, the job is killed and the Mac keeps working.](assets/side-by-side.gif)
 
-<sub>A real Claude Code session running a test script that fills memory, at 1.5× speed with pauses.
-oomguard runs in the background and has no window; the lower panel is drawn from its readings. This job
-hit a [4 GB agent limit](#limit-only-what-coding-agents-start), which kills without a warning first.</sub>
+<sub>Two real runs of a script that eats memory, in an 8 GB macOS virtual machine, recorded separately and lined
+up. oomguard ran on its default settings. Slow parts are sped up, as marked.</sub>
 
 When a job asks for more memory than a Mac has, macOS does not kill it. It compresses memory,
 grows swap, pauses your apps behind a "Your system has run out of application memory" dialog,
@@ -144,6 +143,12 @@ total_max_gb = 10    # all of them together: the biggest goes
   {"hooks": {"PostToolUse": [{"matcher": "^Bash$", "hooks": [
     {"type": "command", "command": "/opt/homebrew/bin/oomguard codex-hook", "timeout": 5}]}]}}
   ```
+
+![Claude Code starts a training job with 8 workers. oomguard kills it at 4.6 GB, over its 4 GB limit. Claude reads why and finishes the job with 3 workers.](assets/agent-limit.gif)
+
+<sub>A real Claude Code session running a test script that fills memory, at 1.5× speed with pauses.
+oomguard runs in the background and has no window; the lower panel is drawn from its readings. `job_max_gb`
+was 4.</sub>
 
 Usage is sampled once a second, so a job can pass its limit briefly. Without `only`, the limits work
 alongside the system-wide triggers.
