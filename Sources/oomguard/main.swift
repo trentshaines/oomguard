@@ -9,8 +9,8 @@ oomguard \(version): an early OOM killer for macOS.
 
 macOS does not kill a runaway job when memory runs out: it compresses, swaps, pauses apps
 and finally freezes. oomguard watches what the kernel actually runs out of (compressor
-space and room for swap) and kills the biggest job (process group) seconds before that.
-Coding agents (Claude Code, Codex) that started the job are warned earlier.
+space and room for swap) and kills the biggest job (process group) seconds before that,
+whoever started it. If it was a coding agent (Claude Code, Codex, ...), it is warned first.
 
 Usage: oomguard [command] [options]
 
