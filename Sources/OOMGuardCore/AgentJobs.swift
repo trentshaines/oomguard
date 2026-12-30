@@ -45,6 +45,12 @@ struct AgentOwnership {
         return line.last(where: marked).map { .orphans(pgid: $0.pgid) }
     }
 
+    /// The agent that started the command; an orphan's is unknown.
+    func agent(of owner: Owner) -> ProcessInfoRecord? {
+        guard case .command(let pid) = owner else { return nil }
+        return byPid[pid].flatMap { byPid[$0.ppid] }
+    }
+
     /// The process, its parent, and so on up to launchd.
     private func lineage(_ process: ProcessInfoRecord) -> [ProcessInfoRecord] {
         var line = [process]
@@ -62,9 +68,13 @@ extension Jobs {
         processes: [ProcessInfoRecord], ownPgid: Int32, rules: Rules, names: [String],
         launch: @escaping (ProcessInfoRecord) -> Launch, arguments: (Int32) -> [String]
     ) -> [Job] {
+        func agentName(_ process: ProcessInfoRecord) -> String? {
+            let executable = (launch(process).executable as NSString).lastPathComponent
+            return names.first { $0 == process.name || $0 == executable }
+        }
         let ownership = AgentOwnership(
             processes: processes,
-            isAgent: { names.contains($0.name) || names.contains((launch($0).executable as NSString).lastPathComponent) },
+            isAgent: { agentName($0) != nil },
             marked: { launch($0).markedByAgent })
         func mayKill(_ leader: ProcessInfoRecord) -> Bool {
             rules.tier(leader: leader.name, command: arguments(leader.pid).joined(separator: " ")) != nil
@@ -90,10 +100,11 @@ extension Jobs {
             let biggest = job.members.max { $0.footprint < $1.footprint }!
             let main = job.members.first { $0.pid == owner.id } ?? biggest
             let argv = arguments(biggest.pid)
+            let agent = ownership.agent(of: owner).flatMap { p in agentName(p).map { Agent(pid: p.pid, name: $0, tty: p.tty) } }
             return Job(pgid: job.targets.contains(-main.pgid) ? main.pgid : main.pid,
                        bytes: job.members.reduce(0) { $0 + $1.footprint }, processes: job.members.count,
                        leader: biggest.name, command: argv.isEmpty ? biggest.name : argv.joined(separator: " "),
-                       tier: .normal, agent: nil, targets: job.targets.sorted(), startedByAgent: true, livePid: main.pid,
+                       tier: .normal, agent: agent, targets: job.targets.sorted(), root: owner.id, startedByAgent: true, livePid: main.pid,
                        toolCall: job.members.compactMap { launch($0).toolCall }.first)
         }.sorted { $0.bytes > $1.bytes }
     }

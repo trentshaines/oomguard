@@ -98,6 +98,7 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     #expect(job.pgid == 400)
     #expect(job.processes == 10)
     #expect(job.leader == "python3.13")
+    #expect(job.agent == Agent(pid: 300, name: "claude", tty: nil))
 }
 
 @Test func aCommandIncludesDescendantsInOtherGroups() throws {
@@ -110,6 +111,7 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
 @Test func orphansAreFoundByTheirEnvironment() {
     let orphans = [proc(600, ppid: 1, pgid: 600, "python3.13", gb: 5), proc(700, ppid: 1, pgid: 700, "python3.13", gb: 5)]
     #expect(agentJobs(orphans, marked: [600]).map(\.pgid) == [600])
+    #expect(agentJobs(orphans, marked: [600]).first?.agent == nil)
 
     let leaderless = [proc(601, ppid: 1, pgid: 600, "worker", gb: 1), proc(602, ppid: 1, pgid: 600, "worker", gb: 2)]
     #expect(agentJobs(leaderless, marked: [601, 602]).map(\.livePid) == [602])
@@ -209,4 +211,17 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     #expect(try #require(KillNotes.answer(hookInput: input)).contains(#""additionalContext":"too big""#))
     #expect(KillNotes.answer(hookInput: input) == nil)  // told once
     #expect(KillNotes.path("../../etc/passwd") == nil)
+}
+
+@Test func aWrappedCommandIsNamedByTheProgramThatUsesTheMemory() {
+    let arguments: [Int32: [String]] = [
+        500: ["/bin/zsh", "-c", "source snapshot.sh && eval 'python3 train.py --workers 8'"],
+        501: ["python3", "train.py", "--workers", "8"],
+        600: ["/bin/zsh", "build.sh"], 601: ["cc1"],
+    ]
+    let jobs = Jobs.build(
+        processes: [proc(500, ppid: 300, pgid: 500, "zsh"), proc(501, ppid: 500, pgid: 500, "Python", gb: 5),
+                    proc(600, ppid: 300, pgid: 600, "zsh"), proc(601, ppid: 600, pgid: 600, "cc1", gb: 3)],
+        ownPgid: 1, minBytes: 2 * GB, rules: Rules(Config())) { arguments[$0] ?? [] }
+    #expect(jobs.map(\.command) == ["python3 train.py --workers 8", "/bin/zsh build.sh"])
 }

@@ -13,15 +13,17 @@ public final class Runner {
     var launches: [LaunchKey: Launch] = [:]
     struct LaunchKey: Hashable { let pid: Int32, started: UInt64, name: String }
     static let launchSettlesAfter: Double = 30
+    /// True while the last reading gave no room for swap.
+    var swapRoomUnknown = false
     /// Overrides applied to every reading (for testing rules and hooks without a memory crisis).
     let simulate: ((inout Signals) -> Void)?
 
-    public init(config: Config, simulate: ((inout Signals) -> Void)? = nil) {
+    public init(config: Config, simulate: ((inout Signals) -> Void)? = nil, directory: String = Config.stateDirectory) {
         self.config = config
         self.simulate = simulate
         self.engine = Engine(config: config)
         self.rules = Rules(config)
-        self.recorder = Recorder(enabled: config.recorderEnabled, maxMB: config.recorderMaxMB)
+        self.recorder = Recorder(enabled: config.recorderEnabled, maxMB: config.recorderMaxMB, directory: directory)
     }
 
     /// `protection` says what happened to the guard's own jetsam band, for the start-up line.
@@ -34,6 +36,10 @@ public final class Runner {
             + "\(config.minSizeGB)GB at \(percent(config.killOccupancy)) compressor occupancy, under "
             + "\(Int(config.killEtaSeconds))s to full, or under \(config.killHeadroomGB)GB of swap headroom"))
         if let protection { log(protection) }
+        if !config.agentsOnly, !System.signals().compressorReadable {
+            log("WARNING: \(Runner.compressorUnreadable)")
+            notify("Running with reduced protection: \(Runner.compressorUnreadable)")
+        }
         if simulate != nil { log("SIMULATING readings: kills are real unless --dry-run") }
         while true {
             sample()
@@ -41,17 +47,26 @@ public final class Runner {
         }
     }
 
+    public static let compressorUnreadable = "this macOS does not report how full the memory compressor is, so only "
+        + "the swap and pressure triggers work. Please report it at https://github.com/trentshaines/oomguard/issues"
+
     /// One reading and whatever it calls for. Foundation calls autorelease objects, and `run` never
     /// returns to anything that would free them, so each sample needs its own pool.
     func sample() {
         autoreleasepool {
             var signals = System.signals()
             simulate?(&signals)
+            noteSwapRoom(signals)
             let tick = engine.step(signals) { self.candidates().first }
             let eventful = !tick.actions.isEmpty
             recorder.record(tick.sample, top: tick.top, durable: eventful)
             for action in tick.actions { perform(action, sample: tick.sample) }
-            if config.limitsAgents, let action = engine.overAgentLimit(agentJobs(), at: tick.sample.signals.time) { perform(action, sample: tick.sample) }
+            if config.limitsAgents {
+                let jobs = agentJobs(), time = tick.sample.signals.time
+                if let action = engine.overAgentLimit(jobs, at: time) ?? engine.nearAgentLimit(jobs, at: time) {
+                    perform(action, sample: tick.sample)
+                }
+            }
         }
     }
 
@@ -88,6 +103,14 @@ public final class Runner {
 
     func log(_ message: String) { recorder.event(message) }
 
+    /// Writes one line when the room for swap stops being readable, and one when it is back.
+    func noteSwapRoom(_ signals: Signals) {
+        guard (signals.headroom == nil) != swapRoomUnknown else { return }
+        swapRoomUnknown.toggle()
+        log(swapRoomUnknown ? "the room for swap cannot be read; the swap headroom triggers are off until it can"
+                            : "the room for swap can be read again; the swap headroom triggers are on")
+    }
+
     func perform(_ action: Action, sample: Sample) {
         switch action {
         case .log(let message):
@@ -96,15 +119,16 @@ public final class Runner {
             log("WARN \(reasons)" + (job.map { "; biggest job \(describe($0))" } ?? ""))
             notify("Memory is getting tight (\(reasons))." + (job.map { " Biggest job: \(short($0)), \(gb($0.bytes))." } ?? ""))
             if let job { hook(config.onWarn, event: "warn", job: job) }
-        case .messageAgent(let job):
+        case .messageAgent(let job, let nearLimit):
             guard let agent = job.agent else { return }
+            let message = nearLimit.map { agentMessage(job, limit: $0) } ?? agentMessage(job)
             let pane = agent.tty.flatMap(tmuxPane)
-            log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job)); "
+            log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job))" + (nearLimit.map { " [near a limit: \($0)]" } ?? "") + "; "
                 + (pane.map { "messaging tmux pane \($0)" } ?? "not in tmux, hook only"))
-            if let pane { sendToPane(pane, message: agentMessage(job)) }
+            if let pane { sendToPane(pane, message: message) }
             hook(config.onAgentJob, event: "agent_job", job: job, extra: [
                 "OOMGUARD_AGENT_PID": String(agent.pid), "OOMGUARD_AGENT_NAME": agent.name,
-                "OOMGUARD_TMUX_PANE": pane ?? "", "OOMGUARD_MESSAGE": agentMessage(job),
+                "OOMGUARD_TMUX_PANE": pane ?? "", "OOMGUARD_MESSAGE": message,
             ])
         case .kill(let job, let reasons, let immediate):
             kill(job, reasons: reasons, immediate: immediate, sample: sample)
@@ -113,7 +137,7 @@ public final class Runner {
 
     func kill(_ job: Job, reasons: String, immediate: Bool, sample: Sample) {
         let s = sample.signals
-        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(gb(s.headroom)), pressure \(s.pressure)"
+        let state = "\(reasons); compressor \(percent(s.occupancy)), swap headroom \(s.headroom.map(gb) ?? "unknown"), pressure \(s.pressure)"
         if config.dryRun {
             log("DRY RUN would kill \(describe(job)) [\(state)]")
             notify("Would kill \(short(job)) (\(gb(job.bytes))). Dry run: nothing was killed.")
@@ -155,23 +179,28 @@ public final class Runner {
     /// a pipe, so the reason is left for `oomguard codex-hook`.
     func tellAgent(_ job: Job, reasons: String) {
         guard job.startedByAgent || job.agent != nil else { return }
-        let message = "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, "
-            + "most of it in: \(job.command.prefix(160)). Do not rerun it as is; use fewer parallel workers or less memory."
+        let message = killMessage(job, reasons: reasons)
         if let toolCall = job.toolCall { KillNotes.leave(message, toolCall: toolCall) }
-        guard let path = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
-        let fd = open(path, O_WRONLY | O_APPEND | O_NOFOLLOW)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        _ = "\n\(message)\n".withCString { write(fd, $0, strlen($0)) }
+        guard let file = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
+        System.append("\n\(message)\n", to: file)
+    }
+
+    /// The job's command line is part of the note, and may hold anything: it stays on one line.
+    func killMessage(_ job: Job, reasons: String) -> String {
+        "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, most of it in: "
+            + "\(Runner.typeable(String(job.command.prefix(160)))). Do not rerun it as is; use fewer parallel workers or less memory."
     }
 
     // MARK: agents
 
-    func agentMessage(_ job: Job) -> String {
-        return config.agentMessage
+    /// `limit` is the agent limit the job is near; nil when the whole Mac is short of memory.
+    func agentMessage(_ job: Job, limit: String? = nil) -> String {
+        // The command goes in last: it may hold anything, including a placeholder.
+        config.agentMessage
+            .replacingOccurrences(of: "{reason}", with: limit.map { "Close to a memory limit: \($0)" } ?? "This Mac is running low on memory")
             .replacingOccurrences(of: "{size}", with: gb(job.bytes))
-            .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
             .replacingOccurrences(of: "{pgid}", with: String(job.pgid))
+            .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
     }
 
     var tmux: String? {
@@ -189,19 +218,31 @@ public final class Runner {
         }.first
     }
 
+    /// A job's command line is part of the message, and may hold anything: a line break would submit
+    /// half of it, an escape would interrupt the agent.
+    static func typeable(_ message: String) -> String {
+        String(message.map { $0.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains) ? " " : $0 })
+    }
+
     func sendToPane(_ pane: String, message: String) {
         guard let tmux else { return }
-        _ = shell(tmux, ["send-keys", "-t", pane, "-l", message])
+        _ = shell(tmux, ["send-keys", "-t", pane, "-l", Runner.typeable(message)])
         Thread.sleep(forTimeInterval: 0.3)
         _ = shell(tmux, ["send-keys", "-t", pane, "Enter"])
     }
 
     // MARK: side effects
 
+    /// The arguments for osascript. The script is fixed and the text follows it as an argument,
+    /// so no text of a job can become part of the script.
+    static func notification(_ message: String) -> [String] {
+        ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"oomguard\"", "-e", "end run",
+         "--", message]
+    }
+
     func notify(_ message: String) {
         guard config.notifications else { return }
-        let escaped = message.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        _ = shell("/usr/bin/osascript", ["-e", "display notification \"\(escaped)\" with title \"oomguard\""], wait: false)
+        _ = shell("/usr/bin/osascript", Runner.notification(message), wait: false)
     }
 
     func hook(_ command: String, event: String, job: Job, extra: [String: String] = [:], wait: Bool = false) {

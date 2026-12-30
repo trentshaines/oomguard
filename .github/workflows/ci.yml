@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         # Apple Silicon and Intel.
-        os: [macos-15, macos-15-intel]
+        # macOS 26 renamed the readings oomguard depends on, so test both sides of that.
+        os: [macos-26, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -19,6 +20,9 @@ jobs:
       - run: swift test
       - run: .build/debug/oomguard status
       - run: .build/debug/oomguard config -c config.example.toml
+      # Homebrew has no Intel bottles: tmux and its dependencies take 25 minutes to compile there.
       - run: brew install tmux
+        if: matrix.os != 'macos-15-intel'
       - run: scripts/e2e.sh
+        if: matrix.os != 'macos-15-intel'
       - run: scripts/e2e-agents.sh

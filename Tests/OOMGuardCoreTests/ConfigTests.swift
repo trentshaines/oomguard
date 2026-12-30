@@ -80,4 +80,5 @@ import Testing
     #expect(config.agentsOnly && config.agentJobMaxGB == 6 && config.agentTotalMaxGB == 10)
     #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[agents]\nonly = true")) }
     #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[agents]\njob_max_gb = -1")) }
+    #expect(throws: ConfigError.self) { try Config(toml: parseTOML("[agents]\nwarn_at = 80")) }
 }

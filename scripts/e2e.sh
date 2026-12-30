@@ -15,8 +15,10 @@ set -euo pipefail
 OOMGUARD=${OOMGUARD:-$(cd "$(dirname "$0")/.." && pwd)/.build/debug/oomguard}
 WORK=$(mktemp -d)
 SESSION=oomguard-e2e-$$
+NAME=oomguard-e2e-$$-pool  # unique, so two runs at once cannot kill each other's jobs
+GUARD=
 export XDG_STATE_HOME=$WORK/state
-trap 'tmux kill-session -t "$SESSION" 2>/dev/null || true; pkill -f "oomguard-e2e-pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap '[ -z "$GUARD" ] || kill "$GUARD" 2>/dev/null || true; tmux kill-session -t "$SESSION" 2>/dev/null || true; pkill -f "$NAME" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 fail() { echo "FAIL: $1"; cat "$WORK"/*.log 2>/dev/null || true; exit 1; }
 # Like GNU timeout, which macOS lacks: SIGTERM after N seconds (exit status 143 if it fired).
 timeout() {
@@ -28,6 +30,15 @@ timeout() {
     return "$status"
 }
 
+# Waits for a condition instead of guessing how long it takes: a CI runner can be very slow.
+eventually() { for _ in $(seq 300); do "$@" && return 0; sleep 0.1; done; return 1; }
+logged() { grep -qs -- "$1" "$2"; }
+running() { pgrep -f "^$WORK/$NAME" >/dev/null; }
+gone() { ! running; }
+told() { tmux capture-pane -p -t "$SESSION" | grep -q "\[oomguard\]"; }
+guard() { "$OOMGUARD" run -c "$WORK/config.toml" --simulate "$1" > "$2" & GUARD=$!; }
+stop_guard() { kill "$GUARD" 2>/dev/null || true; wait "$GUARD" 2>/dev/null || true; GUARD=; }
+
 cat > "$WORK/pool.c" <<'EOF'
 #include <stdlib.h>
 #include <string.h>
@@ -37,16 +48,16 @@ int main(int argc, char **argv) {
     size_t mb = argc > 2 ? atoi(argv[2]) : 1024;
     for (int i = 1; i < processes; i++) if (fork() == 0) break;
     char *p = malloc(mb << 20); memset(p, 1, mb << 20);   /* touch it so it counts */
-    sleep(120);
+    sleep(600);
     return 0;
 }
 EOF
-clang -O0 -o "$WORK/oomguard-e2e-pool" "$WORK/pool.c"
+clang -O0 -o "$WORK/$NAME" "$WORK/pool.c"
 
 cat > "$WORK/config.toml" <<EOF
 [victim]
 min_size_gb = 1
-never = ["^(?!.*oomguard-e2e-pool)"]
+never = ["^(?!.*$NAME)"]
 [notify]
 enabled = false
 [hooks]
@@ -56,7 +67,7 @@ pre_kill = "echo pre_kill >> $WORK/hooks.log"
 post_kill = "echo post_kill >> $WORK/hooks.log"
 EOF
 
-tmux new-session -d -s "$SESSION" -c "$WORK" "bash -c 'exec -a claude bash -c \"set -m; $WORK/oomguard-e2e-pool & cat\"'"
+tmux new-session -d -s "$SESSION" -c "$WORK" "bash -c 'exec -a claude bash -c \"set -m; $WORK/$NAME & cat\"'"
 for _ in $(seq 30); do
     "$OOMGUARD" status -c "$WORK/config.toml" | grep -q "started by claude" && break
     sleep 1
@@ -64,27 +75,34 @@ done
 "$OOMGUARD" status -c "$WORK/config.toml" | grep -q "started by claude" || fail "test job never became the candidate"
 
 # 1. Warning stage: the agent is told, nothing is killed.
-timeout 5 "$OOMGUARD" run -c "$WORK/config.toml" --simulate occupancy=0.65 > "$WORK/warn.log" || true
-grep -q "WARN compressor 65% full" "$WORK/warn.log" || fail "no warning at 65% occupancy"
-grep -q "AGENT claude" "$WORK/warn.log" || fail "agent was not messaged"
-tmux capture-pane -p -t "$SESSION" | grep -q "\[oomguard\]" || fail "message did not reach the agent's pane"
+guard occupancy=0.65 "$WORK/warn.log"
+eventually logged "WARN compressor 65% full" "$WORK/warn.log" || fail "no warning at 65% occupancy"
+eventually logged "AGENT claude" "$WORK/warn.log" || fail "agent was not messaged"
+eventually told || fail "message did not reach the agent's pane"
+eventually logged "agent claude" "$WORK/hooks.log" || fail "the agent hook did not run"
+sleep 3  # a few more samples, none of which may kill
+stop_guard
 grep -q "KILL" "$WORK/warn.log" && fail "killed at the warning stage"
-pgrep -f "^$WORK/oomguard-e2e-pool" >/dev/null || fail "test job died at the warning stage"
+running || fail "test job died at the warning stage"
 
 # 2. Kill stage.
-timeout 6 "$OOMGUARD" run -c "$WORK/config.toml" --simulate occupancy=0.86 > "$WORK/kill.log" || true
-grep -q "KILL .*oomguard-e2e-pool \[occupancy >= 85%" "$WORK/kill.log" || fail "test job was not killed at 86% occupancy"
-! pgrep -f "^$WORK/oomguard-e2e-pool" >/dev/null || fail "test job survived"
+guard occupancy=0.86 "$WORK/kill.log"
+eventually logged "KILL .*$NAME \[occupancy >= 85%" "$WORK/kill.log" || fail "test job was not killed at 86% occupancy"
+eventually gone || fail "test job survived"
+eventually logged "post_kill" "$WORK/hooks.log" || fail "the post_kill hook did not run"
+stop_guard
 tmux has-session -t "$SESSION" 2>/dev/null || fail "agent pane died with the job"
-# Each run is a fresh guard, so the kill run warns again before its two strikes are up.
-[ "$(tr '\n' ' ' < "$WORK/hooks.log")" = "warn agent claude warn agent claude pre_kill post_kill " ] || fail "hooks: $(tr '\n' ' ' < "$WORK/hooks.log")"
-[ "$(grep -c . "$XDG_STATE_HOME/oomguard/samples.tsv")" -ge 8 ] || fail "recorder wrote too few samples"
+# Each run is a fresh guard, so the kill run warns again before its two strikes are up. The warn and
+# agent hooks start together, so their order is not fixed.
+[ "$(LC_ALL=C sort "$WORK/hooks.log" | tr '\n' ' ')" = "agent claude agent claude post_kill pre_kill warn warn " ] || fail "hooks: $(tr '\n' ' ' < "$WORK/hooks.log")"
+[ "$(grep -x -e pre_kill -e post_kill "$WORK/hooks.log" | tr '\n' ' ')" = "pre_kill post_kill " ] || fail "hook order: $(tr '\n' ' ' < "$WORK/hooks.log")"
+[ "$(grep -c . "$XDG_STATE_HOME/oomguard/samples.tsv")" -ge 5 ] || fail "recorder wrote too few samples"
 grep -q "KILL" "$XDG_STATE_HOME/oomguard/events.log" || fail "kill missing from the event log"
 
 # 3. Kernel-enforced cap: 300MB under a 100MB cap dies by SIGKILL; under a 1GB cap it lives.
 set +e
-"$OOMGUARD" exec --max-gb 0.1 -- "$WORK/oomguard-e2e-pool" 1 300 2>/dev/null; capped=$?
-timeout 3 "$OOMGUARD" exec --max-gb 1 -- "$WORK/oomguard-e2e-pool" 1 300 2>/dev/null; roomy=$?
+"$OOMGUARD" exec --max-gb 0.1 -- "$WORK/$NAME" 1 300 2>/dev/null; capped=$?
+timeout 3 "$OOMGUARD" exec --max-gb 1 -- "$WORK/$NAME" 1 300 2>/dev/null; roomy=$?
 set -e
 [ "$capped" = 137 ] || fail "process over its cap exited $capped, expected 137 (SIGKILL)"
 [ "$roomy" = 143 ] || fail "process under its cap exited $roomy, expected 143 (still running at timeout)"

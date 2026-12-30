@@ -134,13 +134,36 @@ public enum System {
         return (args, environment)
     }
 
-    /// The regular file that `pid` has open as standard error, if it is one.
-    static func standardErrorFile(_ pid: Int32) -> String? {
+    /// A file that a process has open, as the kernel names it.
+    struct OpenFile: Equatable {
+        var path: String
+        var device: UInt32
+        var inode: UInt64
+    }
+
+    /// The regular file that `pid` has open for writing as `descriptor`, if it is one. A process can
+    /// have any file it can read as standard error, so only one it writes to counts.
+    static func standardErrorFile(_ pid: Int32, descriptor: Int32 = STDERR_FILENO) -> OpenFile? {
         var info = vnode_fdinfowithpath()
         let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
-        guard proc_pidfdinfo(pid, STDERR_FILENO, PROC_PIDFDVNODEPATHINFO, &info, size) == size,
-              info.pvip.vip_vi.vi_stat.vst_mode & S_IFMT == S_IFREG else { return nil }
-        return withUnsafeBytes(of: &info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard proc_pidfdinfo(pid, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size,
+              info.pfi.fi_openflags & UInt32(FWRITE) != 0 else { return nil }
+        let status = info.pvip.vip_vi.vi_stat
+        guard status.vst_mode & S_IFMT == S_IFREG else { return nil }
+        let path = withUnsafeBytes(of: &info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return OpenFile(path: path, device: status.vst_dev, inode: status.vst_ino)
+    }
+
+    /// Appends `text` to `file`, unless its path now names another file than the one the process has open.
+    /// The open does not wait: a pipe with no reader at that path would hold the guard.
+    static func append(_ text: String, to file: OpenFile) {
+        let fd = open(file.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var status = stat()
+        guard fstat(fd, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+              UInt32(bitPattern: status.st_dev) == file.device, status.st_ino == file.inode else { return }
+        _ = text.withCString { write(fd, $0, strlen($0)) }
     }
 }
 
@@ -155,8 +178,8 @@ public struct Signals: Equatable, Sendable {
     public var pages: Double
     public var swapUsed: UInt64
     /// Room left for swap: free disk on the VM volume plus unused swapfile space, capped by
-    /// macOS's limit of 100 swapfiles of 1GB.
-    public var headroom: UInt64
+    /// macOS's limit of 100 swapfiles of 1GB. Nil when a reading failed.
+    public var headroom: UInt64?
     public var ram: UInt64
     /// Cumulative swap-ins; its rate is the closest thing macOS has to a thrashing gauge.
     public var swapins: UInt64
@@ -164,9 +187,12 @@ public struct Signals: Equatable, Sendable {
     /// kern.memorystatus_level, recorded for comparison only.
     public var level: Int
 
+    /// False if this macOS offers none of the compressor counts, so an occupancy of 0 means nothing.
+    public var compressorReadable = true
+
     public var occupancy: Double { max(segments, pages) }
 
-    public init(time: Double, segments: Double, pages: Double, swapUsed: UInt64, headroom: UInt64, ram: UInt64,
+    public init(time: Double, segments: Double, pages: Double, swapUsed: UInt64, headroom: UInt64?, ram: UInt64,
                 swapins: UInt64 = 0, pressure: PressureLevel = .normal, level: Int = 0) {
         self.time = time; self.segments = segments; self.pages = pages; self.swapUsed = swapUsed
         self.headroom = headroom; self.ram = ram; self.swapins = swapins; self.pressure = pressure; self.level = level
@@ -176,32 +202,87 @@ public struct Signals: Equatable, Sendable {
 extension System {
     static let swapFileCap: UInt64 = 100 << 30
 
-    /// Reads a 4- or 8-byte integer sysctl without allocating.
-    static func sysctlNumber(_ name: String) -> UInt64 {
+    /// The room left for swap, or nil when a reading failed: an unknown room is no full disk.
+    static func swapRoom(diskFree: UInt64?, swap: xsw_usage?) -> UInt64? {
+        guard let diskFree, let swap else { return nil }
+        let fileRoom = swapFileCap > swap.xsu_used ? swapFileCap - swap.xsu_used : 0
+        return min(diskFree + swap.xsu_avail, fileRoom)
+    }
+
+    static func sysctlNumber(_ name: String) -> UInt64 { sysctlValue(name) ?? 0 }
+
+    /// Reads a 4- or 8-byte integer sysctl without allocating; nil if this macOS does not have it.
+    static func sysctlValue(_ name: String) -> UInt64? {
         var value: UInt64 = 0
         var size = MemoryLayout<UInt64>.size
-        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return 0 }
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
         return size == 4 ? value & 0xFFFF_FFFF : value
     }
 
-    public static func signals() -> Signals {
-        func fraction(_ used: String, _ limit: String) -> Double {
-            let cap = sysctlNumber(limit)
-            return cap == 0 ? 0 : Double(sysctlNumber(used)) / Double(cap)
+    /// How full the compressor is, as fractions of its two limits; nil for what cannot be read.
+    public struct Compressor: Equatable, Sendable {
+        public var segments: Double?
+        public var pages: Double?
+        /// The kernel gives no count of segments in use, so `segments` was worked out from their size.
+        public var segmentsEstimated = false
+        public var readable: Bool { segments != nil || pages != nil }
+    }
+
+    /// macOS 26 renamed the compressor's sysctls and added a count of segments in use. Before that
+    /// only the limit is there, so the count is estimated: compressed memory, in RAM and in swap,
+    /// divided by what a segment holds. Partly filled segments make the real count a little higher.
+    static func compressor(read: (String) -> UInt64?, inRAM: UInt64, swapUsed: UInt64) -> Compressor {
+        func fraction(_ used: UInt64?, _ limit: UInt64?) -> Double? {
+            guard let used, let limit, limit > 0 else { return nil }
+            return Double(used) / Double(limit)
         }
+        var c = Compressor()
+        c.pages = fraction(read("vm.compressor.pages_compressed"), read("vm.compressor.pages_compressed_limit"))
+            ?? fraction(read("vm.compressor_segment_pages_compressed"), read("vm.compressor_segment_pages_compressed_limit"))
+        c.segments = fraction(read("vm.compressor.segment.total"), read("vm.compressor.segment.limit"))
+        if c.segments == nil, let size = read("vm.compressor_segment_buffer_size"), size > 0 {
+            c.segments = fraction((inRAM + swapUsed) / size, read("vm.compressor_segment_limit"))
+            c.segmentsEstimated = c.segments != nil
+        }
+        return c
+    }
+
+    /// Bytes of RAM the compressor occupies, and swap-ins since boot.
+    static func vmStatistics() -> (compressorBytes: UInt64, swapins: UInt64) {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(host, HOST_VM_INFO64, $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return (0, 0) }
+        return (UInt64(stats.compressor_page_count) * UInt64(getpagesize()), stats.swapins)
+    }
+    /// `mach_host_self` adds a reference to the port on every call, so it is asked for once.
+    private static let host = mach_host_self()
+
+    public static func compressor() -> Compressor {
         var swap = xsw_usage()
         var size = MemoryLayout<xsw_usage>.size
         sysctlbyname("vm.swapusage", &swap, &size, nil, 0)
+        return compressor(read: sysctlValue, inRAM: vmStatistics().compressorBytes, swapUsed: swap.xsu_used)
+    }
+
+    public static func signals() -> Signals {
+        var swap = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        let swapRead = sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0
         var fs = statfs()
-        let diskFree = statfs("/System/Volumes/VM", &fs) == 0 ? UInt64(fs.f_bavail) * UInt64(fs.f_bsize) : 0
-        let fileRoom = swapFileCap > swap.xsu_used ? swapFileCap - swap.xsu_used : 0
-        return Signals(
+        let diskFree = statfs("/System/Volumes/VM", &fs) == 0 ? UInt64(fs.f_bavail) * UInt64(fs.f_bsize) : nil
+        let vm = vmStatistics()
+        let compressor = compressor(read: sysctlValue, inRAM: vm.compressorBytes, swapUsed: swap.xsu_used)
+        var signals = Signals(
             time: Date().timeIntervalSince1970,
-            segments: fraction("vm.compressor.segment.total", "vm.compressor.segment.limit"),
-            pages: fraction("vm.compressor.pages_compressed", "vm.compressor.pages_compressed_limit"),
-            swapUsed: swap.xsu_used, headroom: min(diskFree + swap.xsu_avail, fileRoom),
-            ram: sysctlNumber("hw.memsize"), swapins: sysctlNumber("vm.compressor.swapper.swapins_total"),
+            segments: compressor.segments ?? 0, pages: compressor.pages ?? 0,
+            swapUsed: swap.xsu_used, headroom: swapRoom(diskFree: diskFree, swap: swapRead ? swap : nil),
+            ram: sysctlNumber("hw.memsize"), swapins: sysctlValue("vm.compressor.swapper.swapins_total") ?? vm.swapins,
             pressure: PressureLevel.current(), level: Int(sysctlNumber("kern.memorystatus_level")))
+        signals.compressorReadable = compressor.readable
+        return signals
     }
 }
 

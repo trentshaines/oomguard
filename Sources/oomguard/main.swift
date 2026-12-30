@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import OOMGuardCore
 
-let version = "0.2.1"
+let version = "0.3.0"
 
 let usage = """
 oomguard \(version): an early OOM killer for macOS.
@@ -27,7 +27,8 @@ Commands:
   version   Print the version
 
 Options:
-  -c, --config PATH          Config file (default: \(Config.defaultPath))
+  -c, --config PATH          Config file (default: \(Config.defaultPath)).
+                             A path given here must exist.
   -n, --dry-run              Log and notify what would be killed, but never kill
       --min-size-gb N        Never kill jobs smaller than this
       --interval N           Seconds between samples
@@ -55,6 +56,7 @@ if command == "exec", let separator = args.firstIndex(of: "--") {
 }
 
 var configPath = Config.defaultPath
+var configGiven = false
 var overrides: [(inout Config) -> Void] = []
 var simulations: [(inout Signals) -> Void] = []
 var showSamples = false
@@ -72,7 +74,7 @@ while !args.isEmpty {
         return n
     }
     switch flag {
-    case "-c", "--config": configPath = value()
+    case "-c", "--config": configPath = value(); configGiven = true
     case "-n", "--dry-run": overrides.append { $0.dryRun = true }
     case "--min-size-gb": let n = number(); overrides.append { $0.minSizeGB = n }
     case "--interval": let n = number(); overrides.append { $0.intervalSeconds = max(n, 0.1) }
@@ -102,7 +104,7 @@ while !args.isEmpty {
 
 var config: Config
 do {
-    config = try Config.load(path: configPath)
+    config = try Config.load(path: configPath, mustExist: configGiven)
 } catch {
     fail("\(error)")
 }
@@ -118,6 +120,8 @@ func tail(_ path: String, _ count: Int) {
 
 switch command {
 case "run":
+    // What the guard and its hooks create is for the owner only.
+    umask(0o077)
     // Move out of jetsam band 0, the only band the kernel's compressor-shortage kill takes.
     // The guard re-executes itself once; the environment variable stops a loop.
     var protection: String
@@ -141,9 +145,13 @@ case "run":
 case "status":
     let runner = Runner(config: config)
     let s = System.signals()
-    print("compressor:    \(Int(s.occupancy * 100))% full (segments \(Int(s.segments * 100))%, pages \(Int(s.pages * 100))%); "
-          + "the kernel gives up at 98%, oomguard kills at \(Int(config.killOccupancy * 100))%")
-    print("swap:          \(gb(s.swapUsed)) used, \(gb(s.headroom)) of headroom; oomguard kills under \(config.killHeadroomGB)GB")
+    let compressor = System.compressor()
+    func share(_ fraction: Double?) -> String { fraction.map(percent) ?? "unknown" }
+    print("compressor:    " + (compressor.readable
+        ? "\(Int(s.occupancy * 100))% full (segments \(share(compressor.segments))\(compressor.segmentsEstimated ? " estimated" : ""), pages \(share(compressor.pages))); "
+            + "the kernel gives up at 98%, oomguard kills at \(Int(config.killOccupancy * 100))%"
+        : "UNREADABLE: \(Runner.compressorUnreadable)"))
+    print("swap:          \(gb(s.swapUsed)) used, \(s.headroom.map(gb) ?? "an unknown amount") of headroom; oomguard kills under \(config.killHeadroomGB)GB")
     let tight = s.pressure > .normal || Double(s.level) <= config.tightFreeRAM * 100
     print("pressure:      \(s.pressure), \(s.level)% of memory free (kern.memorystatus_level); "
           + (tight ? "memory is tight: compressor triggers are live" : "compressor triggers wait for free memory under \(percent(config.tightFreeRAM)) or raised pressure"))
@@ -224,6 +232,7 @@ case "config":
     agents.only:               \(config.agentsOnly)
     agents.job_max_gb:         \(config.agentJobMaxGB == 0 ? "off" : String(config.agentJobMaxGB))
     agents.total_max_gb:       \(config.agentTotalMaxGB == 0 ? "off" : String(config.agentTotalMaxGB))
+    agents.warn_at:            \(config.agentWarnAt == 0 ? "off" : percent(config.agentWarnAt))
     notifications:             \(config.notifications)
     recorder:                  \(config.recorderEnabled ? "\(Config.stateDirectory), up to \(Int(config.recorderMaxMB))MB" : "off")
     jetsam_band:               \(config.jetsamBand == 0 ? "unchanged" : String(config.jetsamBand))

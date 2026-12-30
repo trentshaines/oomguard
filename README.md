@@ -36,8 +36,9 @@ Once a second, straight from the kernel (no subprocesses):
 | **Free memory** | `kern.memorystatus_level`, the % of memory available | Gates the compressor triggers: the kernel frees empty segments lazily, so occupancy stays high after a crunch while RAM is free again. |
 
 ```
-warn    occupancy ≥ 60%, full in < 5 min, or headroom < RAM size
-        → notification, and a message typed into the tmux pane of the agent that owns the biggest job
+warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size, or critical pressure for 2 seconds
+        → notification, and a message typed into the tmux pane of the agent that owns the biggest job:
+          manage it or it will be killed (your own words: `message` under `[agents]`)
 
         (occupancy and "full in" count only while free memory ≤ 40% or pressure is raised)
 
@@ -138,7 +139,10 @@ total_max_gb = 10    # all of them together: the biggest goes
 - **What doesn't.** Agents themselves, the shells they run in, and `never` rules. A process group is
   killed whole only if all of it is the job's; otherwise, as with an MCP server or
   `claude -p ... | big-job`, only the job's own processes are.
-- **The agent is told.** Claude Code sends a command's stderr to a file, so the reason is written
+- **The agent is warned.** At 80% of a limit (`warn_at`) the agent that started the job gets one
+  message, typed into its tmux pane; outside tmux, only the `on_agent_job` hook runs. An orphan's
+  agent is unknown, and a job that grows quickly can be killed before the warning helps.
+- **The agent is told why.** Claude Code sends a command's stderr to a file, so the reason is written
   there. Codex reads a pipe; give it this hook in `~/.codex/hooks.json` and trust it in `/hooks`:
 
   ```json
