@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1
+## 0.3.1 (2026-12-30)
 
 - 17 more coding agents are recognised by default, among them opencode, Gemini CLI, Antigravity, Copilot
   CLI, Cursor's agent, OpenClaw and Hermes. It used to be Claude Code and Codex only.
