@@ -41,6 +41,8 @@ public struct ProcessInfoRecord: Sendable {
 /// What a process was started with, as far as agent jobs need it.
 public struct Launch: Sendable {
     public var executable = ""
+    /// What an agent may be recognised by: `AgentNames.programs(in:)` of its arguments.
+    var programs: [String] = []
     /// Its environment has a variable that coding agents set for the commands they run.
     public var markedByAgent = false
     /// Codex's id for the tool call that ran the command.
@@ -106,6 +108,7 @@ public enum System {
         let start = startStrings(pid)
         return Launch(
             executable: start.arguments.first ?? "",
+            programs: AgentNames.programs(in: start.arguments),
             markedByAgent: start.environment.contains { entry in Launch.agentVariables.contains(String(entry.prefix { $0 != "=" })) },
             toolCall: start.environment.first { $0.hasPrefix("CODEX_TOOL_CALL_ID=") }.map { String($0.drop { $0 != "=" }.dropFirst()) })
     }

@@ -56,8 +56,11 @@ public struct Config: Equatable, Sendable {
 
     // [agents]
     public var agentsEnabled = true
-    /// Executable names of coding agents (matched against argv[0] and the process name).
-    public var agentNames: [String] = ["claude", "codex"]
+    /// Names of coding agents: of the program or, under node and python, of the script.
+    public var agentNames: [String] = [
+        "claude", "codex", "opencode", "gemini", "antigravity", "copilot", "cursor-agent", "openclaw", "hermes",
+        "amp", "goose", "aider", "cline", "crush", "droid", "kilo", "kiro-cli", "qwen", "auggie",
+    ]
     /// Watch only what coding agents started: no system-wide trigger ever fires.
     public var agentsOnly = false
     /// Kill a job an agent started when it passes this, whatever the rest of the Mac is doing. 0 disables.

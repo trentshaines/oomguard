@@ -2,7 +2,7 @@
 
 - [The config file](#the-config-file)
 - [Limit only what coding agents start](#limit-only-what-coding-agents-start)
-- [Other agents](#other-agents)
+- [Which agents](#which-agents)
 - [Prevent instead of kill](#prevent-instead-of-kill)
 - [Install from source](#install-from-source)
 
@@ -49,7 +49,7 @@ job_max_gb = 6       # one command an agent started, with everything it started
 total_max_gb = 10    # all of them together: the biggest goes
 ```
 
-- **What counts.** A command run by Claude Code or Codex (`names`) with all its descendants, in
+- **What counts.** A command run by [an agent](#which-agents) (`names`) with all its descendants, in
   whatever process group. A descendant that lost its parent is still recognised, by the environment
   variables agents set for their commands (`CLAUDECODE`, `CODEX_THREAD_ID`, `CODEX_SANDBOX`). Those
   are ignored inside tmux, screen and zellij, which pass them on to every pane.
@@ -76,24 +76,33 @@ was 4.</sub>
 Usage is sampled once a second, so a job can pass its limit briefly. Without `only`, the limits work
 alongside the system-wide triggers.
 
-## Other agents
+## Which agents
 
-oomguard knows Claude Code and Codex. For Antigravity or any other command-line agent, add the name of its
-program. The list replaces the default, so keep the two that are there:
+These are recognised without any setup: Claude Code, Codex, opencode, Gemini CLI, Antigravity, Copilot CLI,
+Cursor's `cursor-agent`, OpenClaw, Hermes, Amp, Goose, Aider, Cline, Crush, Droid, Kilo, Kiro CLI, Qwen Code
+and Auggie.
+
+For another one, set `names`. It replaces the whole list, so name every agent you use:
 
 ```toml
 [agents]
-names = ["claude", "codex", "antigravity"]
+names = ["claude", "codex", "my-agent"]
 ```
 
-- **The name is the program that runs,** not the command you type: `agy` starts a program called
-  `antigravity`. `ps -axo pid,comm,args` shows it.
-- **Agents that are scripts** can show up as `node` or `python`, and are then not recognised. Don't add
-  those names: everything they run would count as an agent's.
-- **Warnings** are typed into the agent's tmux pane and submitted with Enter, so its prompt has to accept that.
-- **After a kill,** the reason goes to the command's standard error if that is a file, as in Claude Code.
+The name is that of the program that runs, or of the script if that is `node` or `python`.
+`ps -axo pid,comm,args` shows both. `agy`, for example, starts a program called `antigravity`.
 
-Jobs of agents that are not listed are still killed when memory runs out, but without a warning.
+What being recognised gives an agent:
+
+- **A warning, if it runs in tmux.** It is typed into the agent's pane and submitted with Enter. Some agents read
+  it at once; others, such as opencode, only after the command they are waiting for has ended.
+- **Limits** on what it starts, with [`job_max_gb` and `total_max_gb`](#limit-only-what-coding-agents-start).
+  Orphans are recognised for Claude Code and Codex only.
+- **Background services,** such as the OpenClaw and Hermes gateways, have no pane, so only the `on_agent_job` hook runs.
+
+opencode 1.19.6 does not notice when something else kills its command, and keeps waiting. Press Esc to go on.
+
+Jobs of any other agent are still killed when memory runs out, but without a warning.
 
 ## Prevent instead of kill
 

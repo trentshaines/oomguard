@@ -105,8 +105,7 @@ public enum Jobs {
         var current = byPid[job.pgid]?.ppid ?? processes.first { $0.pgid == job.pgid }?.ppid
         var hops = 0
         while let pid = current, pid > 1, let record = byPid[pid], hops < 32 {
-            let argv0 = arguments(pid).first.map { ($0 as NSString).lastPathComponent } ?? ""
-            if let name = names.first(where: { $0 == record.name || $0 == argv0 }) {
+            if let name = AgentNames.match(names, process: record.name, programs: AgentNames.programs(in: arguments(pid))) {
                 return Agent(pid: pid, name: name, tty: record.tty)
             }
             current = record.ppid

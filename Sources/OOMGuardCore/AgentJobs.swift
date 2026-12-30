@@ -69,8 +69,7 @@ extension Jobs {
         launch: @escaping (ProcessInfoRecord) -> Launch, arguments: (Int32) -> [String]
     ) -> [Job] {
         func agentName(_ process: ProcessInfoRecord) -> String? {
-            let executable = (launch(process).executable as NSString).lastPathComponent
-            return names.first { $0 == process.name || $0 == executable }
+            AgentNames.match(names, process: process.name, programs: launch(process).programs)
         }
         let ownership = AgentOwnership(
             processes: processes,
