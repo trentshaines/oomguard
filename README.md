@@ -41,7 +41,7 @@ Docs: https://github.com/trentshaines/oomguard
 - **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
 - **Notifies you** when memory is getting tight.
 - **Kills the biggest job if memory keeps filling,** with all its workers. It runs as you, never as root, and
-  leaves terminals, tmux, Finder and the Dock alone. You choose what goes first, last or never.
+  leaves terminals, tmux, Finder and the Dock alone. You choose what is likelier to go, less likely, or never.
 
 **And when a coding agent started the job:**
 
@@ -49,7 +49,7 @@ Docs: https://github.com/trentshaines/oomguard
   [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
   > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
   > Mac's memory first; keep the work going if practical.
-- **Kills the job, not the agent,** and says why. Claude Code sees it in the command's output; Codex needs
+- **Kills the job before the agent,** and says why. Claude Code sees it in the command's output; Codex needs
   [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
 - **Limits what agents use,** if you want: per command, or for all of them together.
 
@@ -75,7 +75,7 @@ job_max_gb = 6                 # memory limit for each command an agent starts
 message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own words
 
 [victim]
-avoid = ["OrbStack"]           # Docker goes last
+avoid = ["OrbStack"]           # spare Docker unless it is by far the biggest
 ```
 
 ## How it works
@@ -118,7 +118,7 @@ measurements behind them are in [the research notes](docs/RESEARCH.md).
 
 | | Idea | In oomguard |
 |---|---|---|
-| Linux kernel OOM killer | badness score, `oom_score_adj` | `prefer` / `avoid` / `never` tiers |
+| Linux kernel OOM killer | badness score, `oom_score_adj` | a size score, weighted by `prefer` / `avoid` / `never` |
 | [earlyoom] | act before the kernel does; `--prefer` / `--avoid`; kill the process group | the whole premise |
 | [systemd-oomd], [oomd] | measure the cost of the shortage, kill a whole group | process groups, fill-rate trigger |
 | [nohang] | config file, notifications, hooks, compressed-swap awareness | TOML config, hooks, occupancy |

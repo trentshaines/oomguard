@@ -29,7 +29,8 @@ let argv: [Int32: [String]] = [
 ]
 
 func build(_ processes: [ProcessInfoRecord], _ config: Config = Config(), minGB: Double = 2) -> [Job] {
-    Jobs.build(processes: processes, ownPgid: 1, minBytes: UInt64(minGB * Double(GB)), rules: Rules(config)) { argv[$0] ?? [] }
+    Jobs.build(processes: processes, ownPgid: 1, minBytes: UInt64(minGB * Double(GB)), rules: Rules(config),
+               names: ["claude", "codex"], programs: { AgentNames.programs(in: argv[$0.pid] ?? []) }) { argv[$0] ?? [] }
 }
 
 @Test func groupsWorkerPoolIntoOneJobAboveTheAgent() throws {
@@ -51,10 +52,12 @@ func build(_ processes: [ProcessInfoRecord], _ config: Config = Config(), minGB:
 
 @Test func preferAvoidAndNeverReorderCandidates() {
     var config = Config()
+    config.victimBias = 1000  // a strict order
     config.avoid = ["make_dataset"]
     #expect(build(crash, config).map(\.pgid) == [900, 401])  // avoided job goes last despite its size
 
     config = Config()
+    config.victimBias = 1000
     config.prefer = ["OrbStack"]
     #expect(build(crash, config).first?.pgid == 900)
 
@@ -70,7 +73,7 @@ func build(_ processes: [ProcessInfoRecord], _ config: Config = Config(), minGB:
 
 @Test func ownGroupIsNeverACandidate() {
     let processes = [proc(10, ppid: 1, pgid: 10, "oomguard-dev", gb: 3)]
-    #expect(Jobs.build(processes: processes, ownPgid: 10, minBytes: 0, rules: Rules(Config())) { _ in [] }.isEmpty)
+    #expect(Jobs.build(processes: processes, ownPgid: 10, minBytes: 0, rules: Rules(Config()), names: [], programs: { _ in [] }) { _ in [] }.isEmpty)
 }
 
 // MARK: jobs started by agents
@@ -222,6 +225,63 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     let jobs = Jobs.build(
         processes: [proc(500, ppid: 300, pgid: 500, "zsh"), proc(501, ppid: 500, pgid: 500, "Python", gb: 5),
                     proc(600, ppid: 300, pgid: 600, "zsh"), proc(601, ppid: 600, pgid: 600, "cc1", gb: 3)],
-        ownPgid: 1, minBytes: 2 * GB, rules: Rules(Config())) { arguments[$0] ?? [] }
+        ownPgid: 1, minBytes: 2 * GB, rules: Rules(Config()), names: [], programs: { _ in [] }) { arguments[$0] ?? [] }
     #expect(jobs.map(\.command) == ["python3 train.py --workers 8", "/bin/zsh build.sh"])
+}
+
+// MARK: the job before the agent, system-wide
+
+@Test func aJobInTheAgentsGroupIsKilledWithoutTheAgent() throws {
+    // The MCP server (301) shares Claude's process group and leaks.
+    let processes = [proc(200, ppid: 1, pgid: 200, "fish"), proc(300, ppid: 200, pgid: 300, "claude", gb: 0.4),
+                     proc(301, ppid: 300, pgid: 300, "node", gb: 30), proc(302, ppid: 301, pgid: 300, "helper", gb: 1)]
+    let job = try #require(build(processes).first)
+    #expect(job.targets == [301, 302])
+    #expect(job.pgid == 301)  // never the agent's group, not even in the log or the hooks
+    #expect(job.bytes == 31 * GB)
+}
+
+@Test func rulesWeighTheSizeOfAJob() {
+    func order(_ sizes: (Double, Double), _ change: (inout Config) -> Void) -> [Int32] {
+        var config = Config()
+        change(&config)
+        return build([proc(10, ppid: 1, pgid: 10, "ruled", gb: sizes.0), proc(20, ppid: 1, pgid: 20, "other", gb: sizes.1)], config).map(\.pgid)
+    }
+    #expect(order((6, 3)) { $0.avoid = ["ruled"] } == [20, 10])
+    #expect(order((40, 3)) { $0.avoid = ["ruled"] } == [10, 20])  // too big to spare
+    #expect(order((3, 10)) { $0.prefer = ["ruled"] } == [10, 20])
+    #expect(order((3, 40)) { $0.prefer = ["ruled"] } == [20, 10])
+    #expect(order((6, 3)) { $0.avoid = ["ruled"]; $0.victimBias = 1 } == [10, 20])
+}
+
+@Test func anAgentCountsAsAvoid() {
+    let leaking = [proc(300, ppid: 1, pgid: 300, "claude", gb: 10), proc(900, ppid: 1, pgid: 900, "small", gb: 3)]
+    #expect(build(leaking).map(\.pgid) == [900, 300])
+    #expect(build([leaking[0]]).map(\.targets) == [[]])  // alone, it goes as a group
+
+    var config = Config()
+    config.prefer = ["^claude$"]
+    #expect(build(leaking, config).first?.pgid == 300)  // unless the user says otherwise
+    config = Config()
+    config.never = ["^claude$"]
+    #expect(build(leaking, config).map(\.pgid) == [900])
+}
+
+@Test func whatStartsAnAgentInItsOwnGroupIsAJob() {
+    let harness = [proc(400, ppid: 1, pgid: 400, "zsh"), proc(401, ppid: 400, pgid: 400, "python3.13", gb: 30),
+                   proc(402, ppid: 401, pgid: 400, "claude", gb: 3)]
+    #expect(build(harness).map(\.targets) == [[401], [400, 402]])
+}
+
+@Test func neverRulesHoldForEachProcessBesideAnAgent() {
+    var config = Config()
+    config.never = ["^protected$"]
+    let group = [proc(300, ppid: 1, pgid: 300, "claude"), proc(301, ppid: 300, pgid: 300, "protected", gb: 9),
+                 proc(302, ppid: 300, pgid: 300, "node", gb: 5)]
+    #expect(build(group, config).map(\.targets) == [[302]])
+}
+
+@Test func bothWaysOfFindingJobsSpareTheAgentAlike() {
+    let group = [proc(300, ppid: 1, pgid: 300, "claude", gb: 1), proc(301, ppid: 300, pgid: 300, "node", gb: 30)]
+    #expect(build(group).map(\.targets) == agentJobs(group).map(\.targets))
 }

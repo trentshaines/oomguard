@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.3.1
+## Unreleased
+
+- **Fixed: a system-wide kill could take the coding agent with the job** when both were in one process group, as
+  with an MCP server. The agent and its shell are now left out, and `never` rules hold for each
+  process beside an agent.
+- **Changed: `prefer` and `avoid` weigh a job's size instead of overriding it.** A `prefer` job counts as 4 times
+  its size and an `avoid` job as a quarter, so a 3 GB job is no longer killed before a 40 GB one you would
+  rather keep. `victim.bias` sets the factor; 1000 gives the old strict order. `never` is unchanged.
+- A coding agent itself counts as `avoid`, unless a `prefer` or `never` rule names it.
+- The notification after a kill gives the reason. It used to say that the Mac was running out of memory even
+  when a job had passed an agent limit.
+
+## 0.3.1 (2026-12-30)
 
 - 17 more coding agents are recognised by default, among them opencode, Gemini CLI, Antigravity, Copilot
   CLI, Cursor's agent, OpenClaw and Hermes. It used to be Claude Code and Codex only.
