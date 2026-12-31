@@ -46,6 +46,21 @@ private let claude = Agent(pid: 300, name: "claude", tty: nil)
     #expect(AgentMessenger.standard(config).channels.allSatisfy { ($0 as? CommandOutput)?.mayDetach != true })
 }
 
+@Test func codexIsWarnedOnlyWhileItsHookWaits() async {
+    let id = "call_\(UUID().uuidString)"
+    var own = job(gb: 5)
+    own.toolCall = id
+    let codex = Agent(pid: 300, name: "codex", tty: nil)
+    #expect(CodexHook().warn(codex, about: own, "low") == nil)
+
+    let hook = Task.detached { CodexNotes.awaitWarning(id, every: 0.01, isRunning: { _ in true }) }
+    while !CodexNotes.isAwaited(id) { try? await Task.sleep(for: .milliseconds(5)) }
+    #expect(CodexHook().warn(codex, about: own, "low\nnow") == Delivery(how: "handed to its hook"))
+    #expect(await hook.value == "low now")
+    #expect(!CodexNotes.isAwaited(id))
+    #expect(CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, isRunning: { _ in false }) == nil)  // the command is over
+}
+
 @Test func theWarningSaysHowToStopEveryPartOfTheJob() {
     var own = job(gb: 5)
     #expect(CommandOutput.detached(own).contains("`kill -- -401`"))

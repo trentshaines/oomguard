@@ -205,12 +205,12 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
 
 @Test func killNotesReachOnlyTheToolCallThatWasKilled() throws {
     let id = "call_test\(getpid())"
-    KillNotes.leave("too big", toolCall: id)
-    #expect(KillNotes.answer(hookInput: Data(#"{"tool_use_id":"call_other"}"#.utf8)) == nil)
+    CodexNotes.leave("too big", .reason, toolCall: id)
+    #expect(CodexNotes.answer(hookInput: Data(#"{"tool_use_id":"call_other"}"#.utf8)) == nil)
     let input = Data(#"{"tool_use_id":"\#(id)"}"#.utf8)
-    #expect(try #require(KillNotes.answer(hookInput: input)).contains(#""additionalContext":"too big""#))
-    #expect(KillNotes.answer(hookInput: input) == nil)  // told once
-    #expect(KillNotes.path("../../etc/passwd") == nil)
+    #expect(try #require(CodexNotes.answer(hookInput: input)).contains(#""additionalContext":"too big""#))
+    #expect(CodexNotes.answer(hookInput: input) == nil)  // told once
+    #expect(CodexNotes.path("../../etc/passwd", .reason) == nil)
 }
 
 @Test func aWrappedCommandIsNamedByTheProgramThatUsesTheMemory() {

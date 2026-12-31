@@ -81,6 +81,9 @@ public final class Runner {
             arguments: System.arguments)
         if !jobs.isEmpty {
             jobs[0].agent = Jobs.agent(for: jobs[0], processes: processes, names: config.agentNames, arguments: System.arguments)
+            if jobs[0].agent?.name == "codex" {
+                jobs[0].toolCall = processes.lazy.filter { $0.pgid == jobs[0].pgid }.compactMap { System.launch($0.pid).toolCall }.first
+            }
         }
         return jobs
     }

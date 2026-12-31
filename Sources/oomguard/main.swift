@@ -23,7 +23,7 @@ Commands:
             The kernel kills it the moment it passes the cap. Per process: children
             are not capped unless they are started through `oomguard exec` too.
   config    Validate the config file and print the effective settings
-  codex-hook  A PostToolUse hook for Codex: tells it when oomguard killed its command
+  codex-hook  A hook for Codex: warns it about its command, or tells it why that was killed
   version   Print the version
 
 Options:
@@ -241,7 +241,7 @@ case "config":
     """)
 
 case "codex-hook":
-    if let answer = KillNotes.answer(hookInput: FileHandle.standardInput.readDataToEndOfFile()) { print(answer) }
+    if let answer = CodexNotes.answer(hookInput: FileHandle.standardInput.readDataToEndOfFile()) { print(answer) }
 
 case "version":
     print(version)

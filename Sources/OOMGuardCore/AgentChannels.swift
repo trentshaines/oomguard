@@ -28,12 +28,13 @@ struct Delivery: Equatable {
 struct AgentMessenger {
     let channels: [any AgentChannel]
 
-    /// tmux comes first: there Claude Code keeps track of the job itself.
+    /// The hook comes before tmux, where a warning would submit what the user was typing. tmux comes
+    /// before the output: there Claude Code keeps track of the job itself.
     static func standard(_ config: Config) -> AgentMessenger {
         AgentMessenger(channels: [
+            CodexHook(),
             TmuxPane(binary: config.tmuxPath),
             CommandOutput(mayDetach: config.agentDetach && !config.dryRun),
-            CodexHook(),
         ])
     }
 
@@ -126,10 +127,16 @@ struct CommandOutput: AgentChannel {
     }
 }
 
-/// Codex reads a command's output from a pipe, so the reason waits for `oomguard codex-hook`.
+/// Codex reads a command's output from a pipe, so messages wait for `oomguard codex-hook`.
 struct CodexHook: AgentChannel {
+    func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
+        guard let toolCall = job.toolCall, CodexNotes.isAwaited(toolCall) else { return nil }
+        CodexNotes.leave(oneLine(message), .warning, toolCall: toolCall)
+        return Delivery(how: "handed to its hook")
+    }
+
     func explainKill(of job: Job, _ message: String) {
-        if let toolCall = job.toolCall { KillNotes.leave(message, toolCall: toolCall) }
+        if let toolCall = job.toolCall { CodexNotes.leave(message, .reason, toolCall: toolCall) }
     }
 }
 
