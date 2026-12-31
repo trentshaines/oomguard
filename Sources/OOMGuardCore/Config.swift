@@ -71,6 +71,8 @@ public struct Config: Equatable, Sendable {
     public var agentWarnAt: Double = 0.8
     /// Typed into the agent's tmux pane at the warning stage. Placeholders: {size} {command} {pgid}.
     public var agentMessage = Config.defaultAgentMessage
+    /// Where tmux cannot reach Claude Code, end the command it waits for, so that it reads the warning.
+    public var agentDetach = true
     /// tmux binary; empty means search the usual Homebrew and system locations.
     public var tmuxPath = ""
 
@@ -205,6 +207,7 @@ extension Config {
         agentTotalMaxGB = try number("agents.total_max_gb", agentTotalMaxGB)
         agentWarnAt = try number("agents.warn_at", agentWarnAt)
         agentMessage = try string("agents.message", agentMessage)
+        agentDetach = try bool("agents.detach", agentDetach)
         tmuxPath = try string("agents.tmux", tmuxPath)
         notifications = try bool("notify.enabled", notifications)
         recorderEnabled = try bool("recorder.enabled", recorderEnabled)

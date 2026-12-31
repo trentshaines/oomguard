@@ -229,6 +229,7 @@ case "config":
     never:                     \(config.never)
     term_seconds:              \(config.termSeconds)
     agents:                    \(config.agentsEnabled ? "\(config.agentNames)" : "off")
+    agents.detach:             \(config.agentDetach)
     agents.only:               \(config.agentsOnly)
     agents.job_max_gb:         \(config.agentJobMaxGB == 0 ? "off" : String(config.agentJobMaxGB))
     agents.total_max_gb:       \(config.agentTotalMaxGB == 0 ? "off" : String(config.agentTotalMaxGB))

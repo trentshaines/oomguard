@@ -1,12 +1,13 @@
 import Darwin
 import Foundation
 
-/// Carries out the engine's actions: sampling, scanning, signals, notifications, tmux and hooks.
+/// Carries out the engine's actions: sampling, scanning, signals, notifications and hooks.
 public final class Runner {
     let config: Config
     var engine: Engine
     let rules: Rules
     let recorder: Recorder
+    let messenger: AgentMessenger
     let ownPgid = getpgrp()
     /// What each running program was started with. Reading it is the slow part of a scan, so it is
     /// kept once the program has settled: many, agents included, rename themselves while starting.
@@ -23,6 +24,7 @@ public final class Runner {
         self.simulate = simulate
         self.engine = Engine(config: config)
         self.rules = Rules(config)
+        self.messenger = .standard(config)
         self.recorder = Recorder(enabled: config.recorderEnabled, maxMB: config.recorderMaxMB, directory: directory)
     }
 
@@ -122,13 +124,12 @@ public final class Runner {
         case .messageAgent(let job, let nearLimit):
             guard let agent = job.agent else { return }
             let message = nearLimit.map { agentMessage(job, limit: $0) } ?? agentMessage(job)
-            let pane = agent.tty.flatMap(tmuxPane)
+            let delivery = messenger.warn(agent, about: job, message)
             log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job))" + (nearLimit.map { " [near a limit: \($0)]" } ?? "") + "; "
-                + (pane.map { "messaging tmux pane \($0)" } ?? "not in tmux, hook only"))
-            if let pane { sendToPane(pane, message: message) }
+                + (delivery.map { "warning \($0.how)" } ?? "no way to warn it, hook only"))
             hook(config.onAgentJob, event: "agent_job", job: job, extra: [
                 "OOMGUARD_AGENT_PID": String(agent.pid), "OOMGUARD_AGENT_NAME": agent.name,
-                "OOMGUARD_TMUX_PANE": pane ?? "", "OOMGUARD_MESSAGE": message,
+                "OOMGUARD_TMUX_PANE": delivery?.tmuxPane ?? "", "OOMGUARD_MESSAGE": message,
             ])
         case .kill(let job, let reasons, let immediate):
             kill(job, reasons: reasons, immediate: immediate, sample: sample)
@@ -147,7 +148,7 @@ public final class Runner {
         signal(job, SIGSTOP)
         log("KILL \(describe(job)) [\(state)]")
         // Before SIGTERM: a job that exits on it closes its standard error, and the agent reads on.
-        tellAgent(job, reasons: reasons)
+        if job.startedByAgent || job.agent != nil { messenger.explainKill(of: job, killMessage(job, reasons: reasons)) }
         if !immediate {
             hook(config.preKill, event: "pre_kill", job: job, wait: true)
             if config.termSeconds > 0 {
@@ -168,27 +169,14 @@ public final class Runner {
         while Date() < deadline, alive(job) { Thread.sleep(forTimeInterval: 0.1) }
     }
 
-    func targets(_ job: Job) -> [Int32] { job.targets.isEmpty ? [-job.pgid] : job.targets }
+    func signal(_ job: Job, _ number: Int32) { for target in job.signalTargets { Darwin.kill(target, number) } }
 
-    func signal(_ job: Job, _ number: Int32) { for target in targets(job) { Darwin.kill(target, number) } }
-
-    func alive(_ job: Job) -> Bool { targets(job).contains(where: System.alive) }
-
-    /// Tells the agent why its command died, or it only sees a failed command and may well run it
-    /// again. Claude Code sends a command's output to a file, so the reason goes there. Codex reads
-    /// a pipe, so the reason is left for `oomguard codex-hook`.
-    func tellAgent(_ job: Job, reasons: String) {
-        guard job.startedByAgent || job.agent != nil else { return }
-        let message = killMessage(job, reasons: reasons)
-        if let toolCall = job.toolCall { KillNotes.leave(message, toolCall: toolCall) }
-        guard let file = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
-        System.append("\n\(message)\n", to: file)
-    }
+    func alive(_ job: Job) -> Bool { job.signalTargets.contains(where: System.alive) }
 
     /// The job's command line is part of the note, and may hold anything: it stays on one line.
     func killMessage(_ job: Job, reasons: String) -> String {
         "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, most of it in: "
-            + "\(Runner.typeable(String(job.command.prefix(160)))). Do not rerun it as is; use fewer parallel workers or less memory."
+            + "\(oneLine(String(job.command.prefix(160)))). Do not rerun it as is; use fewer parallel workers or less memory."
     }
 
     // MARK: agents
@@ -203,34 +191,6 @@ public final class Runner {
             .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
     }
 
-    var tmux: String? {
-        let candidates = config.tmuxPath.isEmpty ? ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"] : [config.tmuxPath]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    /// The tmux pane whose terminal is `tty`.
-    func tmuxPane(_ tty: String) -> String? {
-        guard let tmux else { return nil }
-        let out = shell(tmux, ["list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"])
-        return out.split(separator: "\n").lazy.compactMap { line -> String? in
-            let parts = line.split(separator: " ")
-            return parts.count == 2 && parts[0] == "/dev/\(tty)" ? String(parts[1]) : nil
-        }.first
-    }
-
-    /// A job's command line is part of the message, and may hold anything: a line break would submit
-    /// half of it, an escape would interrupt the agent.
-    static func typeable(_ message: String) -> String {
-        String(message.map { $0.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains) ? " " : $0 })
-    }
-
-    func sendToPane(_ pane: String, message: String) {
-        guard let tmux else { return }
-        _ = shell(tmux, ["send-keys", "-t", pane, "-l", Runner.typeable(message)])
-        Thread.sleep(forTimeInterval: 0.3)
-        _ = shell(tmux, ["send-keys", "-t", pane, "Enter"])
-    }
-
     // MARK: side effects
 
     /// The arguments for osascript. The script is fixed and the text follows it as an argument,
@@ -242,7 +202,7 @@ public final class Runner {
 
     func notify(_ message: String) {
         guard config.notifications else { return }
-        _ = shell("/usr/bin/osascript", Runner.notification(message), wait: false)
+        _ = Shell.output("/usr/bin/osascript", Runner.notification(message), wait: false)
     }
 
     func hook(_ command: String, event: String, job: Job, extra: [String: String] = [:], wait: Bool = false) {
@@ -270,21 +230,6 @@ public final class Runner {
         if process.isRunning {
             log("hook \(event) still running after 3s; continuing without it")
         }
-    }
-
-    @discardableResult
-    func shell(_ path: String, _ args: [String], wait: Bool = true) -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return "" }
-        guard wait else { return "" }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
     }
 }
 

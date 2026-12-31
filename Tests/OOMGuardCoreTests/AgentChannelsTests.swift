@@ -1,0 +1,54 @@
+import Foundation
+import Testing
+@testable import OOMGuardCore
+
+private final class Spy: AgentChannel {
+    let reaches: Bool
+    var warnings: [String] = [], reasons: [String] = []
+    init(reaches: Bool) { self.reaches = reaches }
+    func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
+        warnings.append(message)
+        return reaches ? Delivery(how: "spy") : nil
+    }
+    func explainKill(of job: Job, _ message: String) { reasons.append(message) }
+}
+
+private let claude = Agent(pid: 300, name: "claude", tty: nil)
+
+@Test func aWarningTakesTheFirstChannelThatWorksAndAKillAllOfThem() {
+    let spies = [Spy(reaches: false), Spy(reaches: true), Spy(reaches: true)]
+    let messenger = AgentMessenger(channels: spies)
+    #expect(messenger.warn(claude, about: job(gb: 5), "low") == Delivery(how: "spy"))
+    #expect(spies.map(\.warnings.count) == [1, 1, 0])
+    messenger.explainKill(of: job(gb: 5), "killed")
+    #expect(spies.map(\.reasons) == [["killed"], ["killed"], ["killed"]])
+    #expect(AgentMessenger(channels: [spies[0]]).warn(claude, about: job(gb: 5), "low") == nil)
+}
+
+@Test func findsTheShellThatTheAgentWaitsFor() throws {
+    let pool = try #require(build(session, minGB: 10).first { $0.pgid == 400 })
+    #expect(CommandOutput.shell(of: pool, agent: 300, processes: session) == 400)
+
+    // The agent started the program itself: ending that would end the job.
+    let direct = [proc(300, ppid: 1, pgid: 300, "claude"), proc(400, ppid: 300, pgid: 400, "python3", gb: 5), proc(401, ppid: 400, pgid: 400, "python3", gb: 5)]
+    #expect(CommandOutput.shell(of: try #require(build(direct).first), agent: 300, processes: direct) == nil)
+    // Only the shell is left of the job.
+    let alone = [proc(300, ppid: 1, pgid: 300, "claude"), proc(400, ppid: 300, pgid: 400, "zsh", gb: 5)]
+    #expect(CommandOutput.shell(of: try #require(build(alone).first), agent: 300, processes: alone) == nil)
+}
+
+@Test func onlyClaudeCodeIsDetachedAndOnlyIfAllowed() {
+    let own = job(gb: 5)
+    #expect(CommandOutput(mayDetach: false).warn(claude, about: own, "low") == nil)
+    #expect(CommandOutput(mayDetach: true).warn(Agent(pid: 300, name: "opencode", tty: nil), about: own, "low") == nil)
+    var config = Config()
+    config.dryRun = true
+    #expect(AgentMessenger.standard(config).channels.allSatisfy { ($0 as? CommandOutput)?.mayDetach != true })
+}
+
+@Test func theWarningSaysHowToStopEveryPartOfTheJob() {
+    var own = job(gb: 5)
+    #expect(CommandOutput.detached(own).contains("`kill -- -401`"))
+    own.targets = [-501, -400, 77]
+    #expect(CommandOutput.detached(own).contains("`kill -- -501 -400 77`"))
+}

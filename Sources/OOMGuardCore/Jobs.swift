@@ -21,6 +21,7 @@ public struct Job: Equatable, Sendable {
     /// What to signal, as `kill` takes it: a negative number is a process group, a positive one a
     /// single process whose group is not all the job's. Empty means the group `pgid`.
     public var targets: [Int32] = []
+    var signalTargets: [Int32] { targets.isEmpty ? [-pgid] : targets }
     /// The process or group that makes this the same job from one sample to the next, if not `pgid`.
     public var root: Int32?
     public var id: Int32 { root ?? pgid }
