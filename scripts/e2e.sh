@@ -13,6 +13,8 @@
 # Needs tmux and clang. State goes to a temp dir, not ~/.local/state.
 set -euo pipefail
 
+# Run from inside an agent, its variables would mark every job here and hide a failure.
+unset CLAUDECODE CODEX_THREAD_ID CODEX_SANDBOX CODEX_TOOL_CALL_ID
 OOMGUARD=${OOMGUARD:-$(cd "$(dirname "$0")/.." && pwd)/.build/debug/oomguard}
 WORK=$(mktemp -d)
 SESSION=oomguard-e2e-$$

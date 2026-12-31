@@ -15,6 +15,8 @@
 #   8. a bigger process that no agent started is never touched
 set -euo pipefail
 
+# Run from inside an agent, its variables would mark every job here and hide a failure.
+unset CLAUDECODE CODEX_THREAD_ID CODEX_SANDBOX CODEX_TOOL_CALL_ID
 OOMGUARD=${OOMGUARD:-$(cd "$(dirname "$0")/.." && pwd)/.build/debug/oomguard}
 WORK=$(mktemp -d)
 # The name is unique to this run, so two runs at once cannot kill each other's jobs.
@@ -127,7 +129,7 @@ wait \$!
 echo "the agent goes on"
 sleep 600
 EOF2
-bash -c 'exec -a claude bash "$1"' _ "$WORK/waits.sh" > "$WORK/agent.log" 2>/dev/null & WAITING=$!
+CLAUDECODE=1 bash -c 'exec -a claude bash "$1"' _ "$WORK/waits.sh" > "$WORK/agent.log" 2>/dev/null & WAITING=$!
 eventually logged "the agent goes on" "$WORK/agent.log" || fail "the agent still waits for its command"
 grep -q "Close to a memory limit.*still runs.*kill -- -[0-9]" "$WORK/detached-job.log" || fail "the command's output does not hold the warning"
 running detached || fail "the job died with the shell that the agent waited for"
