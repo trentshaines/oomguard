@@ -3,6 +3,7 @@
 - [The config file](#the-config-file)
 - [Limit only what coding agents start](#limit-only-what-coding-agents-start)
 - [Which agents](#which-agents)
+- [How an agent is warned](#how-an-agent-is-warned)
 - [Prevent instead of kill](#prevent-instead-of-kill)
 - [Install from source](#install-from-source)
 
@@ -57,15 +58,10 @@ total_max_gb = 10    # all of them together: the biggest goes
   killed whole only if all of it is the job's; otherwise, as with an MCP server or
   `claude -p ... | big-job`, only the job's own processes are.
 - **The agent is warned.** At 80% of a limit (`warn_at`) the agent that started the job gets one
-  message, typed into its tmux pane; outside tmux, only the `on_agent_job` hook runs. An orphan's
+  message, [if it can be reached](#how-an-agent-is-warned); the `on_agent_job` hook runs either way. An orphan's
   agent is unknown, and a job that grows quickly can be killed before the warning helps.
 - **The agent is told why.** Claude Code sends a command's stderr to a file, so the reason is written
-  there. Codex reads a pipe; give it this hook in `~/.codex/hooks.json` and trust it in `/hooks`:
-
-  ```json
-  {"hooks": {"PostToolUse": [{"matcher": "^Bash$", "hooks": [
-    {"type": "command", "command": "/opt/homebrew/bin/oomguard codex-hook", "timeout": 5}]}]}}
-  ```
+  there. Codex needs [a hook](#codex).
 
 ![Claude Code starts a training job with 8 workers. oomguard kills it at 4.6 GB, over its 4 GB limit. Claude reads why and finishes the job with 3 workers.](../assets/agent-limit.gif)
 
@@ -94,15 +90,70 @@ The name is that of the program that runs, or of the script if that is `node` or
 
 What being recognised gives an agent:
 
-- **A warning, if it runs in tmux.** It is typed into the agent's pane and submitted with Enter. Some agents read
-  it at once; others, such as opencode, only after the command they are waiting for has ended.
+- **A warning,** [if it can be reached](#how-an-agent-is-warned).
 - **Limits** on what it starts, with [`job_max_gb` and `total_max_gb`](#limit-only-what-coding-agents-start).
   Orphans are recognised for Claude Code and Codex only.
 - **Background services,** such as the OpenClaw and Hermes gateways, have no pane, so only the `on_agent_job` hook runs.
 
-opencode 1.19.6 does not notice when something else kills its command, and keeps waiting. Press Esc to go on.
-
 Jobs of any other agent are still killed when memory runs out, but without a warning.
+
+## How an agent is warned
+
+An agent that waits for a command hears nothing until the command ends or the agent looks up by itself.
+So what works depends on how the agent runs commands:
+
+| Agent | In tmux | In any other terminal, or a desktop app |
+| --- | --- | --- |
+| Claude Code | typed into its pane | written to its command's output, and the wait is ended |
+| Codex | through [its hook](#codex), else typed | through [its hook](#codex), when it next looks at the command, about every 10 seconds |
+| Others | typed; opencode, the one tried, reads it once the command ends | not warned |
+
+oomguard takes the first way that works: hook, tmux, output. If none does, the job is still killed when it has to be,
+and the `on_agent_job` hook still runs.
+
+- **Claude Code outside tmux.** oomguard adds the warning to the command's output and ends the shell that Claude waits
+  for. **The job itself runs on,** and Claude can stop it, restart it smaller or let it finish. Steps after the job in the
+  same command do not run, and output that follows may be lost. `detach = false` under `[agents]` turns this off.
+- **The Claude and Codex apps** use the same engines as the command-line versions. This was tested with the engine
+  that Claude's app ships, not in the app's window, and with the Codex command line only. Work that runs in a cloud or
+  a virtual machine is out of reach.
+- **tmux** gets the text typed and submitted, together with anything half-typed in that pane.
+- **opencode** 1.19.6 does not notice when something else kills its command, and keeps waiting. Press Esc to go on.
+
+<details>
+<summary>What each agent does while a command runs</summary>
+
+Seen on macOS 15 on 2026-12-30 with a stand-in for the model, except Claude Code. Only output that goes to a file can be
+added to from outside.
+
+| Agent | Output goes to | Looks up by itself |
+| --- | --- | --- |
+| Claude Code 2.1.358 | a file | no |
+| Codex 0.180.0 | a pipe | after 10 seconds |
+| OpenClaw 2026.12.24 | not seen | yes, and leaves the command running |
+| Copilot CLI, Crush, Goose, Hermes | a pipe | not within 14 seconds |
+| opencode, Kilo, Gemini CLI, Qwen Code, Cline | a socket | not within 14 seconds |
+
+Not tried, because they need an account or do not run commands by themselves: Aider, Amp, Antigravity, Auggie, Cursor's agent,
+Droid and Kiro CLI.
+
+</details>
+
+### Codex
+
+Add this to `~/.codex/hooks.json`, next to hooks you already have, and trust it in `/hooks`:
+
+```json
+{"hooks": {
+  "PreToolUse": [{"matcher": "^Bash$", "hooks": [
+    {"type": "command", "command": "/opt/homebrew/bin/oomguard codex-hook", "async": true, "timeout": 86400}]}],
+  "PostToolUse": [{"matcher": "^Bash$", "hooks": [
+    {"type": "command", "command": "/opt/homebrew/bin/oomguard codex-hook", "timeout": 5}]}]
+}}
+```
+
+The first waits in the background for a warning while a command runs. The second ends that
+wait and tells Codex why its command was killed. Use both.
 
 ## Prevent instead of kill
 

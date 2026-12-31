@@ -19,10 +19,10 @@ seconds before that happens.
 4. **The job goes before the agent.** An agent is never part of the job it started, even in the same
    process group. The agent itself counts as a quarter of its size (`avoid`), so it goes only if nothing
    else is over a quarter as big. Your `prefer` and `never` rules for it come first.
-5. **It warns when it can and explains when it kills.** A warning needs a way to reach the agent (tmux or
-   your `on_agent_job` hook) and time to act on it. It never delays a kill.
-6. **All agents are treated alike.** What differs between them is a line each in `KnownAgent`: a name and the
-   variables they set. How a message travels depends on where the agent runs, not on which one it is.
+5. **It warns when it can and explains when it kills.** A warning needs [a way to reach the
+   agent](CONFIGURATION.md#how-an-agent-is-warned) and time to act on it. It never delays a kill.
+6. **All agents are treated alike.** What differs between them is a line each in `KnownAgent`: a name, the
+   variables they set, and whether they can be freed from waiting for a command.
 7. **It needs no configuration.** The defaults protect any Mac; the config file changes the thresholds, the
    kill order, the limits, the messages and the hooks.
 
@@ -40,7 +40,7 @@ Once a second, straight from the kernel (no subprocesses):
 
 ```
 warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size, or critical pressure for 2 seconds
-        → notification, and a message typed into the tmux pane of the agent that owns the biggest job:
+        → notification, and a message to the agent that owns the biggest job:
           manage it or it will be killed (your own words: `message` under `[agents]`)
 
         (occupancy and "full in" count only while free memory ≤ 40% or pressure is raised)

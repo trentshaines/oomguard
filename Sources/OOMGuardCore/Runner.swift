@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Carries out the engine's actions: sampling, scanning, signals, notifications, tmux and hooks.
+/// Carries out the engine's actions: sampling, scanning, signals, notifications and hooks.
 public final class Runner {
     let config: Config
     var engine: Engine
@@ -82,6 +82,10 @@ public final class Runner {
             names: config.agentNames, programs: { launch($0).programs }, arguments: System.arguments)
         if !jobs.isEmpty {
             jobs[0].agent = Jobs.agent(for: jobs[0], processes: processes, names: config.agentNames, arguments: System.arguments)
+            if jobs[0].agent != nil {
+                let members = processes.filter { $0.pgid == jobs[0].pgid || $0.pid == jobs[0].livePid }
+                jobs[0].toolCall = members.lazy.compactMap { launch($0).toolCall }.first
+            }
         }
         return jobs
     }
@@ -135,13 +139,12 @@ public final class Runner {
         case .messageAgent(let job, let nearLimit):
             guard let agent = job.agent else { return }
             let message = messages.warning(job, limit: nearLimit)
-            let pane = messages.pane(of: agent)
+            let delivery = messages.warn(agent, about: job, message)
             log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job))" + (nearLimit.map { " [near a limit: \($0)]" } ?? "") + "; "
-                + (pane.map { "messaging tmux pane \($0)" } ?? "not in tmux, hook only"))
-            if let pane { messages.type(message, into: pane) }
+                + (delivery.map { "warning \($0.how)" } ?? "no way to warn it, hook only"))
             hook(config.onAgentJob, event: "agent_job", job: job, extra: [
                 "OOMGUARD_AGENT_PID": String(agent.pid), "OOMGUARD_AGENT_NAME": agent.name,
-                "OOMGUARD_TMUX_PANE": pane ?? "", "OOMGUARD_MESSAGE": message,
+                "OOMGUARD_TMUX_PANE": delivery?.tmuxPane ?? "", "OOMGUARD_MESSAGE": message,
             ])
         case .kill(let job, let reasons, let immediate):
             kill(job, reasons: reasons, immediate: immediate, sample: sample)
@@ -181,11 +184,9 @@ public final class Runner {
         while Date() < deadline, alive(job) { Thread.sleep(forTimeInterval: 0.1) }
     }
 
-    func targets(_ job: Job) -> [Int32] { job.targets.isEmpty ? [-job.pgid] : job.targets }
+    func signal(_ job: Job, _ number: Int32) { for target in job.signalTargets { Darwin.kill(target, number) } }
 
-    func signal(_ job: Job, _ number: Int32) { for target in targets(job) { Darwin.kill(target, number) } }
-
-    func alive(_ job: Job) -> Bool { targets(job).contains(where: System.alive) }
+    func alive(_ job: Job) -> Bool { job.signalTargets.contains(where: System.alive) }
 
     // MARK: side effects
 

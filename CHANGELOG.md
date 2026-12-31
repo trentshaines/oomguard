@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Claude Code is warned without tmux,** in any terminal. The warning goes to its command's output, and the wait for the
+  command is ended; the job runs on. `agents.detach = false` turns this off.
+- **Codex is warned without tmux,** through `oomguard codex-hook` as a `PreToolUse` hook.
+- With that hook, Codex is also told why its command was killed when the whole Mac was low on memory, not only at a limit.
 - **Fixed: a system-wide kill could take the coding agent with the job** when both were in one process group, as
   with an MCP server. The agent and its shell are now left out, and `never` rules hold for each
   process beside an agent.

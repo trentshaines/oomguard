@@ -10,9 +10,13 @@
 #   4. a job in the same process group as an agent is killed, the agent and its shell are not
 #   5. a Codex tool call that was killed is explained to Codex's hook
 #   6. an agent whose job is near its limit is told once, and the job lives
-#   7. a bigger process that no agent started is never touched
+#   7. an agent outside tmux is freed from waiting for its command, with the warning; the job lives,
+#      and still counts towards the limits
+#   8. a bigger process that no agent started is never touched
 set -euo pipefail
 
+# Run from inside an agent, its variables would mark every job here and hide a failure.
+unset CLAUDECODE CODEX_THREAD_ID CODEX_SANDBOX CODEX_TOOL_CALL_ID
 OOMGUARD=${OOMGUARD:-$(cd "$(dirname "$0")/.." && pwd)/.build/debug/oomguard}
 WORK=$(mktemp -d)
 # The name is unique to this run, so two runs at once cannot kill each other's jobs.
@@ -49,7 +53,8 @@ clang -O0 -o "$POOL" "$WORK/pool.c"
 cat > "$WORK/config.toml" <<EOF2
 interval_seconds = 0.5
 [victim]
-never = ["^(?!.*$NAME)"]
+# The name or, for a shell, the command line has to hold the name of this run.
+never = ["^(?!.*$NAME)(?!bash\$)"]
 [agents]
 only = true
 job_max_gb = 0.35
@@ -114,7 +119,25 @@ sleep 1.5  # three more samples, which must not repeat it
 grep "claude: .*Close to a memory limit.*$POOL near" "$WORK/told" | wc -l | grep -qw 1 || fail "the agent was not told once that its job is near the limit"
 running near || fail "a job under its limit was killed"
 
+# As Claude Code runs a command: in a shell, in its own group, with the output in a file.
+pkill -KILL -f "^$POOL near " || true
+eventually gone near || fail "the job near the limit could not be cleaned up"
+cat > "$WORK/waits.sh" <<EOF2
+set -m
+bash -c '"$POOL" detached 1 300; echo step after' > "$WORK/detached-job.log" 2>&1 &
+wait \$!
+echo "the agent goes on"
+sleep 600
+EOF2
+CLAUDECODE=1 bash -c 'exec -a claude bash "$1"' _ "$WORK/waits.sh" > "$WORK/agent.log" 2>/dev/null & WAITING=$!
+eventually logged "the agent goes on" "$WORK/agent.log" || fail "the agent still waits for its command"
+grep -q "Close to a memory limit.*still runs.*kill -- -[0-9]" "$WORK/detached-job.log" || fail "the command's output does not hold the warning"
+running detached || fail "the job died with the shell that the agent waited for"
+kill $WAITING
+detach CLAUDECODE=1 /usr/bin/perl -e "$DETACH" "$POOL" another 1 280
+killed detached || fail "a detached job no longer counts towards the limits"
+
 running bystander || fail "a process no agent started was killed"
-[ "$(grep -c KILL "$WORK/guard.log")" = 7 ] || fail "expected 7 kills"
+[ "$(grep -c KILL "$WORK/guard.log")" = 8 ] || fail "expected 8 kills"
 echo "PASS: job limit with workers in three groups, a job beside an agent, orphans, total limit, reasons"
-echo "      for Claude Code and Codex, a warning near the limit, and a bigger process that no agent started was left alone"
+echo "      for Claude Code and Codex, a warning near the limit, an agent freed from waiting, and a bigger process that no agent started was left alone"

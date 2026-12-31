@@ -10,14 +10,14 @@ make build         # release binary in .build/release/oomguard
 The policy lives in `Engine` and is a pure function of time, pressure and the current
 candidate, so escalation changes should come with a fake-clock test in `EngineTests`.
 `Jobs` turns a process table into candidates and is tested against a recorded crash
-(`JobsTests.crash`). Only `System`, `Runner` and `AgentMessages` touch the machine.
+(`JobsTests.crash`). Only `System`, `Runner` and the channels in `AgentChannels` touch the machine.
 
 The [principles](docs/HOW-IT-WORKS.md#principles) say what the guard should and should not do.
 
 - **To support another agent,** add a line to `KnownAgent.all`: the name of its program or script and, if it
   sets any, the environment variables that mark its commands.
-- **To support another way of reaching agents** (another multiplexer, say), add it to `AgentMessages`, next to
-  tmux. It should not ask which agent it is talking to.
+- **To support another way of reaching agents** (another multiplexer, say), add an `AgentChannel` and list it in
+  `AgentMessages.standard`. It should not ask which agent it is talking to.
 
 ## Test it the way people hit it
 

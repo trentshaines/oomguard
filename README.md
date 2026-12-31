@@ -50,11 +50,12 @@ Docs: https://github.com/trentshaines/oomguard
   get a message while there's still time to fix the job.
 - **Kills the job, not the agent.** The agent keeps running and can try again.
 - **Explains the kill.** Claude Code sees the reason in the command's output. Codex needs
-  [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
+  [a small hook](docs/CONFIGURATION.md#codex).
 - **Can limit agents' memory.** Optional, per command or for all agents together.
 
 > [!NOTE]
-> Agents can only be warned inside tmux. Elsewhere, including desktop apps, you still get a notification and
+> Claude Code is warned in any terminal, Codex with [a small hook](docs/CONFIGURATION.md#codex), and other agents
+> [only inside tmux](docs/CONFIGURATION.md#how-an-agent-is-warned). Elsewhere you still get a notification and
 > oomguard still kills the job if memory keeps filling, but the agent isn't warned first.
 
 ## Usage
@@ -92,7 +93,7 @@ limit it declares memory exhausted, and crash logs say `100% of segments limit (
 ```
 warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size,
         or critical pressure for 2 seconds
-        → notification, and a message in the agent's tmux pane
+        → notification, and a message to the agent
 
 kill    occupancy ≥ 92% or headroom < 2 GB                     immediately
         occupancy ≥ 85%, full in < 60 s, or headroom < 4 GB    after 2 seconds
