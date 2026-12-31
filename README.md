@@ -36,14 +36,22 @@ Docs: https://github.com/trentshaines/oomguard
 
 ## Features
 
-- **Warns the agent.** Claude Code, Codex, Gemini CLI and [16 more](docs/CONFIGURATION.md#which-agents) get a
-  message while there's still time to fix the job.
-- **Kills the whole job.** All its workers go at once, and the agent keeps running.
+**For everything you run:**
+
+- **Watches what macOS really runs out of.** Compressor space and room for swap, checked every second.
+- **Notifies you** when memory is getting tight.
+- **Kills the biggest job** if memory keeps filling, with all its workers.
+- **Follows your rules.** Choose what is more likely to be killed, less likely, or never.
+- **Safe by default.** Runs as you, not root. Never kills your terminal, tmux, Finder or the Dock.
+
+**When a coding agent started the job:**
+
+- **Warns the agent first.** Claude Code, Codex, Gemini CLI and [16 more](docs/CONFIGURATION.md#which-agents)
+  get a message while there's still time to fix the job.
+- **Kills the job, not the agent.** The agent keeps running and can try again.
 - **Explains the kill.** Claude Code sees the reason in the command's output. Codex needs
   [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
-- **Memory limits for agents.** Optional, per command or for all agents together.
-- **Your rules.** Choose what is more likely to be killed, less likely, or never.
-- **Safe by default.** Runs as you, not root. Never kills your terminal, tmux, Finder or the Dock.
+- **Can limit agents' memory.** Optional, per command or for all agents together.
 
 > [!NOTE]
 > Agents can only be warned inside tmux. Elsewhere, including desktop apps, you still get a notification and
