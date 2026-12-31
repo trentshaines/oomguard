@@ -54,8 +54,8 @@ Docs: https://github.com/trentshaines/oomguard
 - **Limits what agents use,** if you want: per command, or for all of them together.
 
 > [!NOTE]
-> The agent's warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
-> gets no warning first.
+> Agents can only be warned inside tmux. Elsewhere, including desktop apps, you still get a notification and
+> oomguard still kills the job if memory keeps filling, but the agent isn't warned first.
 
 ## Usage
 
@@ -67,16 +67,16 @@ oomguard log             # recent warnings and kills
 
 ## Configuration
 
-The defaults need no config. To change them, edit `~/.config/oomguard/config.toml`:
+The defaults need no config. To choose what is killed, edit `~/.config/oomguard/config.toml`:
 
 ```toml
-[agents]
-job_max_gb = 6                 # memory limit for each command an agent starts
-message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own words
-
 [victim]
-avoid = ["OrbStack"]           # Docker goes last
+prefer = ["pytest", "vitest"]      # more likely to be killed: test runs are easy to restart
+avoid = ["Docker", "OrbStack"]     # less likely: only if it's by far the biggest
+never_extra = ["^Xcode$"]          # never killed
 ```
+
+Memory limits for agents, hooks and everything else are in [Configuration](docs/CONFIGURATION.md).
 
 ## How it works
 
