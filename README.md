@@ -1,6 +1,6 @@
 <h1 align="center">oomguard</h1>
 
-<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Also a full system-wide OOM killer: it stops runaway jobs from freezing your Mac, whoever started them.</p>
+<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Kills runaway jobs before they freeze or crash your Mac. Warns your agent first.</p>
 
 <p align="center">
   <a href="https://github.com/trentshaines/oomguard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/trentshaines/oomguard?style=flat-square&color=1e7a48&label=release"></a>
@@ -12,12 +12,12 @@
   <a href="assets/demo.mp4"><img alt="Claude Code runs the same job on two 8 GB Macs. Without oomguard, memory climbs to 26.5 GB and the Mac freezes. With oomguard, Claude is warned, stops the job, restarts it with 1 worker, and the training finishes." src="assets/demo.gif" width="100%"></a>
 </p>
 
-When a job eats all your memory, macOS doesn't stop it: it swaps, stalls, then freezes. oomguard runs in the
-background and **kills the biggest job before that happens, whoever started it**: you, a script, an app or a
-coding agent.
+macOS doesn't stop a job that eats all your memory. It swaps, stalls, then freezes or crashes. oomguard
+watches in the background and kills the biggest job before that happens.
 
-**If it was an agent, oomguard does more:** it warns the agent while it can still fix things, and can limit
-how much memory agents use.
+If a coding agent started the job, oomguard warns it first, so it can fix the problem and keep working.
+
+It works for everything else too: scripts, builds, apps.
 
 ## Install
 
@@ -36,27 +36,27 @@ Docs: https://github.com/trentshaines/oomguard
 
 ## Features
 
-**System-wide, for everything you run,** with or without agents:
+**For everything you run:**
 
-- **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
+- **Watches what macOS really runs out of.** Compressor space and room for swap, checked every second.
 - **Notifies you** when memory is getting tight.
-- **Kills the biggest job if memory keeps filling,** with all its workers. It runs as you, never as root, and
-  leaves terminals, tmux, Finder and the Dock alone. You choose what is likelier to go, less likely, or never.
+- **Kills the biggest job** if memory keeps filling, with all its workers.
+- **Follows your rules.** Choose what is more likely to be killed, less likely, or never.
+- **Safe by default.** Runs as you, not root. Never kills your terminal, tmux, Finder or the Dock.
 
-**And when a coding agent started the job:**
+**When a coding agent started the job:**
 
-- **Warns the agent first.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw, Hermes and
-  [13 more](docs/CONFIGURATION.md#which-agents) are recognised. [Where it can](docs/CONFIGURATION.md#how-an-agent-is-warned), oomguard tells them:
-  > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
-  > Mac's memory first; keep the work going if practical.
-- **Kills the job before the agent,** and says why. Claude Code sees it in the command's output; Codex needs
+- **Warns the agent first.** Claude Code, Codex, Gemini CLI and [16 more](docs/CONFIGURATION.md#which-agents)
+  get a message while there's still time to fix the job.
+- **Kills the job, not the agent.** The agent keeps running and can try again.
+- **Explains the kill.** Claude Code sees the reason in the command's output. Codex needs
   [a small hook](docs/CONFIGURATION.md#codex).
-- **Limits what agents use,** if you want: per command, or for all of them together.
+- **Can limit agents' memory.** Optional, per command or for all agents together.
 
 > [!NOTE]
-> Claude Code is warned in any terminal and in the engine of its desktop app, Codex [with a small
-> hook](docs/CONFIGURATION.md#codex), and other agents only in tmux. Where a warning cannot arrive, oomguard still
-> kills the job, but the agent does not hear about it first.
+> Claude Code is warned in any terminal, Codex with [a small hook](docs/CONFIGURATION.md#codex), and other agents
+> [only inside tmux](docs/CONFIGURATION.md#how-an-agent-is-warned). Elsewhere you still get a notification and
+> oomguard still kills the job if memory keeps filling, but the agent isn't warned first.
 
 ## Usage
 
@@ -68,16 +68,16 @@ oomguard log             # recent warnings and kills
 
 ## Configuration
 
-The defaults need no config. To change them, edit `~/.config/oomguard/config.toml`:
+The defaults need no config. To choose what is killed, edit `~/.config/oomguard/config.toml`:
 
 ```toml
-[agents]
-job_max_gb = 6                 # memory limit for each command an agent starts
-message = "[oomguard] {reason}. Use less memory: {command}"   # warn in your own words
-
 [victim]
-avoid = ["OrbStack"]           # spare Docker unless it is by far the biggest
+prefer = ["pytest", "vitest"]      # more likely to be killed: test runs are easy to restart
+avoid = ["Docker", "OrbStack"]     # less likely: only if it's by far the biggest
+never_extra = ["^Xcode$"]          # never killed
 ```
+
+Memory limits for agents, hooks and everything else are in [Configuration](docs/CONFIGURATION.md).
 
 ## How it works
 
