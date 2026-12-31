@@ -45,10 +45,8 @@ public struct Launch: Sendable {
     var programs: [String] = []
     /// Its environment has a variable that coding agents set for the commands they run.
     public var markedByAgent = false
-    /// Codex's id for the tool call that ran the command.
+    /// The agent's id for the tool call that ran the command, if the agent passes one on.
     public var toolCall: String?
-
-    static let agentVariables: Set<String> = ["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]
 }
 
 public enum System {
@@ -106,11 +104,12 @@ public enum System {
 
     static func launch(_ pid: Int32) -> Launch {
         let start = startStrings(pid)
+        func variable(_ entry: String) -> String { String(entry.prefix { $0 != "=" }) }
         return Launch(
             executable: start.arguments.first ?? "",
             programs: AgentNames.programs(in: start.arguments),
-            markedByAgent: start.environment.contains { entry in Launch.agentVariables.contains(String(entry.prefix { $0 != "=" })) },
-            toolCall: start.environment.first { $0.hasPrefix("CODEX_TOOL_CALL_ID=") }.map { String($0.drop { $0 != "=" }.dropFirst()) })
+            markedByAgent: start.environment.contains { KnownAgent.marks.contains(variable($0)) },
+            toolCall: start.environment.first { KnownAgent.toolCalls.contains(variable($0)) }.map { String($0.drop { $0 != "=" }.dropFirst()) })
     }
 
     static func startStrings(_ pid: Int32) -> (arguments: [String], environment: [String]) {
@@ -135,6 +134,22 @@ public enum System {
         var environment: [String] = []
         while index < size, buffer[index] != 0 { environment.append(next()) }
         return (args, environment)
+    }
+
+    /// Runs a program and, unless told not to `wait`, returns its output.
+    @discardableResult
+    static func run(_ path: String, _ args: [String], wait: Bool = true) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        guard wait else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// A file that a process has open, as the kernel names it.

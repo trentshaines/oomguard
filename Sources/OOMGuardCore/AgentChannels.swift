@@ -3,7 +3,8 @@ import Foundation
 
 /// One way to reach a coding agent. A channel knows how, never when or what to say.
 ///
-/// To support another agent, or another way to reach one, add a channel to `AgentMessenger.standard`.
+/// Another way to reach agents, such as another multiplexer, is another channel in `AgentMessages.standard`.
+/// A channel does not ask for an agent's name; what differs between agents is in `KnownAgent`.
 protocol AgentChannel {
     /// Warns the agent about its job, which still runs. Returns how, or nil if this channel cannot
     /// reach this agent, so that the next one is tried.
@@ -24,33 +25,6 @@ struct Delivery: Equatable {
     var tmuxPane: String?
 }
 
-/// All the ways to reach an agent. A warning takes the first that works; a kill is explained through all.
-struct AgentMessenger {
-    let channels: [any AgentChannel]
-
-    /// The hook comes before tmux, where a warning would submit what the user was typing. tmux comes
-    /// before the output: there Claude Code keeps track of the job itself.
-    static func standard(_ config: Config) -> AgentMessenger {
-        AgentMessenger(channels: [
-            CodexHook(),
-            TmuxPane(binary: config.tmuxPath),
-            CommandOutput(mayDetach: config.agentDetach && !config.dryRun),
-        ])
-    }
-
-    func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
-        // Not `lazy.compactMap.first`, which would warn twice.
-        for channel in channels {
-            if let delivery = channel.warn(agent, about: job, message) { return delivery }
-        }
-        return nil
-    }
-
-    func explainKill(of job: Job, _ message: String) {
-        for channel in channels { channel.explainKill(of: job, message) }
-    }
-}
-
 // MARK: channels
 
 /// Types the warning into the agent's tmux pane, as its user would.
@@ -60,9 +34,9 @@ struct TmuxPane: AgentChannel {
 
     func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
         guard let tmux, let tty = agent.tty, let pane = pane(tty, tmux) else { return nil }
-        _ = Shell.output(tmux, ["send-keys", "-t", pane, "-l", oneLine(message)])
+        System.run(tmux, ["send-keys", "-t", pane, "-l", AgentMessages.typeable(message)])
         Thread.sleep(forTimeInterval: 0.3)
-        _ = Shell.output(tmux, ["send-keys", "-t", pane, "Enter"])
+        System.run(tmux, ["send-keys", "-t", pane, "Enter"])
         return Delivery(how: "typed into tmux pane \(pane)", tmuxPane: pane)
     }
 
@@ -72,7 +46,7 @@ struct TmuxPane: AgentChannel {
     }
 
     private func pane(_ tty: String, _ tmux: String) -> String? {
-        Shell.output(tmux, ["list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"]).split(separator: "\n").lazy.compactMap { line -> String? in
+        System.run(tmux, ["list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"]).split(separator: "\n").lazy.compactMap { line -> String? in
             let parts = line.split(separator: " ")
             return parts.count == 2 && parts[0] == "/dev/\(tty)" ? String(parts[1]) : nil
         }.first
@@ -86,17 +60,15 @@ struct TmuxPane: AgentChannel {
 /// ends the command early: the shell that the agent waits for is killed, and the job runs on without it.
 struct CommandOutput: AgentChannel {
     let mayDetach: Bool
-    /// Agents seen to take a killed shell for the end of the command. opencode 1.19.6 waits forever.
-    static let detachable: Set<String> = ["claude"]
 
     func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
-        guard mayDetach, Self.detachable.contains(agent.name),
+        guard mayDetach, KnownAgent.detachable.contains(agent.name),
               let shell = Self.shell(of: job, agent: agent.pid, processes: System.processes()),
               System.arguments(shell).dropFirst().contains("-c"),
               let output = System.standardErrorFile(shell),
               // Its number may belong to another process by now.
               let now = System.bsdInfo(shell), Int32(now.pbi_ppid) == agent.pid else { return nil }
-        System.append("\n\(oneLine(message)) \(Self.detached(job))\n", to: output)
+        System.append("\n\(AgentMessages.typeable(message)) \(Self.detached(job))\n", to: output)
         kill(shell, SIGKILL)
         return Delivery(how: "written to its command's output; detached the job from shell \(shell)")
     }
@@ -127,39 +99,16 @@ struct CommandOutput: AgentChannel {
     }
 }
 
-/// Codex reads a command's output from a pipe, so messages wait for `oomguard codex-hook`.
-struct CodexHook: AgentChannel {
+/// For agents that give each command a tool call id, as Codex does: messages wait under that id for
+/// `oomguard codex-hook`. Codex reads a command's output from a pipe, which nothing else can write to.
+struct ToolCallHook: AgentChannel {
     func warn(_ agent: Agent, about job: Job, _ message: String) -> Delivery? {
         guard let toolCall = job.toolCall, CodexNotes.isAwaited(toolCall) else { return nil }
-        CodexNotes.leave(oneLine(message), .warning, toolCall: toolCall)
+        CodexNotes.leave(AgentMessages.typeable(message), .warning, toolCall: toolCall)
         return Delivery(how: "handed to its hook")
     }
 
     func explainKill(of job: Job, _ message: String) {
         if let toolCall = job.toolCall { CodexNotes.leave(message, .reason, toolCall: toolCall) }
-    }
-}
-
-// MARK: helpers
-
-/// A job's command line is part of most messages, and may hold anything: a line break would submit
-/// half of it, an escape would interrupt the agent.
-func oneLine(_ message: String) -> String {
-    String(message.map { $0.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains) ? " " : $0 })
-}
-
-enum Shell {
-    /// What a program printed; empty if it could not run.
-    static func output(_ path: String, _ arguments: [String], wait: Bool = true) -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil, wait else { return "" }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
     }
 }

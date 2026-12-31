@@ -10,7 +10,8 @@ oomguard \(version): an early OOM killer for macOS.
 macOS does not kill a runaway job when memory runs out: it compresses, swaps, pauses apps
 and finally freezes. oomguard watches what the kernel actually runs out of (compressor
 space and room for swap) and kills the biggest job (process group) seconds before that,
-whoever started it. If it was a coding agent (Claude Code, Codex, ...), it is warned first.
+whoever started it. A coding agent (Claude Code, Codex, ...) that started it is warned
+first if it runs in tmux and there is time.
 
 Usage: oomguard [command] [options]
 
@@ -193,7 +194,7 @@ case "status":
     if let victim {
         let agent = Jobs.agent(for: victim, processes: System.processes(), names: config.agentNames, arguments: System.arguments)
         print("\n→ would be killed if memory ran out now"
-              + (agent.map { " (started by \($0.name), pid \($0.pid), which is warned first)" } ?? ""))
+              + (agent.map { " (started by \($0.name), pid \($0.pid))" } ?? ""))
     } else {
         print("\nno job is over \(config.minSizeGB)GB; nothing would be killed")
     }
@@ -226,6 +227,7 @@ case "config":
     min_size_gb:               \(config.minSizeGB)
     prefer:                    \(config.prefer)
     avoid:                     \(config.avoid)
+    bias:                      \(config.victimBias)
     never:                     \(config.never)
     term_seconds:              \(config.termSeconds)
     agents:                    \(config.agentsEnabled ? "\(config.agentNames)" : "off")

@@ -7,8 +7,24 @@ holds over half of all compressed memory, so a job spread over several worker pr
 never chosen.
 
 oomguard watches the thing the kernel actually runs out of and kills the biggest job a few
-seconds before that happens. If a coding agent (Claude Code, Codex) started the job, the agent is
-warned first, while there is still time for it to fix things itself.
+seconds before that happens.
+
+## Principles
+
+1. **It guards the whole Mac.** The biggest job goes, whoever started it. Agent support comes on top;
+   only `agents.only` narrows the guard to agents' jobs.
+2. **It acts on what the kernel runs out of,** compressor space and room for swap. Memory pressure is a
+   backstop.
+3. **It kills jobs, not processes.** All workers of a job go together, so none is left to start more.
+4. **The job goes before the agent.** An agent is never part of the job it started, even in the same
+   process group. The agent itself counts as a quarter of its size (`avoid`), so it goes only if nothing
+   else is over a quarter as big. Your `prefer` and `never` rules for it come first.
+5. **It warns when it can and explains when it kills.** A warning needs [a way to reach the
+   agent](CONFIGURATION.md#how-an-agent-is-warned) and time to act on it. It never delays a kill.
+6. **All agents are treated alike.** What differs between them is a line each in `KnownAgent`: a name, the
+   variables they set, and whether they can be freed from waiting for a command.
+7. **It needs no configuration.** The defaults protect any Mac; the config file changes the thresholds, the
+   kill order, the limits, the messages and the hooks.
 
 ## The readings and the rules
 
@@ -35,8 +51,8 @@ kill    occupancy ≥ 92% or headroom < 2 GB                      immediately
         → SIGSTOP then SIGKILL the biggest job, wait for it to exit, let memory settle
 ```
 
-- **A job is a process group.** Shells, Claude Code and Codex start every command in its own
-  group, so a ten-worker pool is one job, separate from the agent that launched it. One signal
+- **A job is a process group,** without any agent in it. Shells, Claude Code and Codex start every command
+  in its own group, so a ten-worker pool is one job, separate from the agent that launched it. One signal
   reaches every worker, including detached ones, so a pool can't respawn its way past the kill.
 - **Size is `phys_footprint`**, Activity Monitor's "Memory" column, which still counts pages
   macOS has compressed or swapped out.
@@ -45,6 +61,8 @@ kill    occupancy ≥ 92% or headroom < 2 GB                      immediately
   froze with an earlier version of this guard watching.)
 - **It runs as you, never as root,** and only considers your processes. Terminals, tmux, Finder
   and the Dock are never killed; `prefer`, `avoid` and `never` rules adjust the rest.
+- **Rules weigh, they don't rank.** Each job scores its size; `prefer` multiplies that by 4 and `avoid` divides
+  it by 4 (`bias`), so a 3 GB build does not die for a 40 GB job you would rather keep. `never` is absolute.
 - **Everything is recorded.** One line per second in `~/.local/state/oomguard/samples.tsv`, and
   every warning and kill with its reason in `events.log`. A gap in the samples means the guard
   itself was not running.
@@ -57,7 +75,7 @@ Why these signals and not "memory pressure" or "free memory": [docs/RESEARCH.md]
   leaks. Some freezes are not about memory at all.
 - Memory spread over many small unrelated jobs, none over `min_size_gb`, leaves nothing to kill.
 - Jobs started without job control (e.g. `cmd &` in a non-interactive script) share their
-  parent's group; oomguard then kills that whole group.
+  parent's group; oomguard then kills that whole group, except for a coding agent and its shell.
 - The jetsam band move and `oomguard exec --max-gb` use `posix_spawnattr_setjetsam_ext`, a
   private libsystem call that launchd itself uses. It is looked up at run time: if a future macOS
   drops it, oomguard logs that it could not change its band, keeps guarding, and `exec` says it

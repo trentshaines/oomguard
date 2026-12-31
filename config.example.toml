@@ -27,8 +27,10 @@ tight_free_ram = 0.40         # free memory (kern.memorystatus_level) at or belo
 [victim]
 min_size_gb = 2               # never kill a job smaller than this
 # Regexes matched against a job's command line and leader process name.
-prefer = []                   # killed before anything else, e.g. ["make_dataset\\.py"]
-avoid = []                    # killed only when nothing else qualifies, e.g. ["OrbStack"]
+prefer = []                   # likelier to be killed, e.g. ["make_dataset\\.py"]
+avoid = []                    # less likely, e.g. ["OrbStack"]; coding agents themselves count as this
+bias = 4                      # how much: prefer counts as 4 times its size, avoid as a quarter.
+                              # 1000 makes it a strict order: prefer always first, avoid always last
 # never = [...]               # replaces the default never-kill list (terminals, tmux, Finder, Dock)
 never_extra = []              # adds to the default never-kill list, e.g. ["^Xcode$"]
 
