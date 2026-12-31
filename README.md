@@ -46,7 +46,7 @@ Docs: https://github.com/trentshaines/oomguard
 **And when a coding agent started the job:**
 
 - **Warns the agent first.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw, Hermes and
-  [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
+  [13 more](docs/CONFIGURATION.md#which-agents) are recognised. [Where it can](docs/CONFIGURATION.md#how-an-agent-is-warned), oomguard tells them:
   > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
   > Mac's memory first; keep the work going if practical.
 - **Kills the job, not the agent,** and says why. Claude Code sees it in the command's output; Codex needs
@@ -54,8 +54,9 @@ Docs: https://github.com/trentshaines/oomguard
 - **Limits what agents use,** if you want: per command, or for all of them together.
 
 > [!NOTE]
-> The agent's warning needs tmux. Anywhere else, including desktop apps, oomguard still kills the job, but the agent
-> gets no warning first.
+> Claude Code is warned in any terminal and in the engine of its desktop app, Codex [with a small
+> hook](docs/CONFIGURATION.md#codex), and other agents only in tmux. Where a warning cannot arrive, oomguard still
+> kills the job, but the agent does not hear about it first.
 
 ## Usage
 
@@ -92,7 +93,7 @@ limit it declares memory exhausted, and crash logs say `100% of segments limit (
 ```
 warn    occupancy ≥ 60%, full in < 5 min, headroom < RAM size,
         or critical pressure for 2 seconds
-        → notification, and a message in the agent's tmux pane
+        → notification, and a message to the agent
 
 kill    occupancy ≥ 92% or headroom < 2 GB                     immediately
         occupancy ≥ 85%, full in < 60 s, or headroom < 4 GB    after 2 seconds
