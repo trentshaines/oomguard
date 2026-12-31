@@ -50,6 +50,11 @@ private let claude = Agent(pid: 300, name: "claude", tty: nil)
     #expect(AgentMessages.standard(config).allSatisfy { ($0 as? CommandOutput)?.mayDetach != true })
 }
 
+/// A hook is a process that sleeps while it waits. In a task it would hold one of the few threads all tests share.
+private func onItsOwnThread(_ body: @escaping @Sendable () -> String?) async -> String? {
+    await withCheckedContinuation { done in Thread.detachNewThread { done.resume(returning: body()) } }
+}
+
 @Test func codexIsWarnedOnlyWhileItsHookWaits() async {
     let id = "call_\(UUID().uuidString)"
     var own = job(gb: 5)
@@ -57,10 +62,10 @@ private let claude = Agent(pid: 300, name: "claude", tty: nil)
     let codex = Agent(pid: 300, name: "codex", tty: nil)
     #expect(ToolCallHook().warn(codex, about: own, "low") == nil)
 
-    let hook = Task.detached { CodexNotes.awaitWarning(id, every: 0.01, isRunning: { _ in true }) }
+    async let hook = onItsOwnThread { CodexNotes.awaitWarning(id, every: 0.01, isRunning: { _ in true }) }
     while !CodexNotes.isAwaited(id) { try? await Task.sleep(for: .milliseconds(5)) }
     #expect(ToolCallHook().warn(codex, about: own, "low\nnow") == Delivery(how: "handed to its hook"))
-    #expect(await hook.value == "low now")
+    #expect(await hook == "low now")
     #expect(!CodexNotes.isAwaited(id))
     // Codex, or its second hook, never said that the command is over.
     #expect(CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, unseenLimit: 0, isRunning: { _ in false }) == nil)
@@ -68,12 +73,12 @@ private let claude = Agent(pid: 300, name: "claude", tty: nil)
 
 @Test func theHookWaitsForACommandItCannotSeeUntilTheCommandEnds() async throws {
     let id = "call_\(UUID().uuidString)"
-    let hook = Task.detached { CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, isRunning: { _ in false }) }
+    async let hook = onItsOwnThread { CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, isRunning: { _ in false }) }
     while !CodexNotes.isAwaited(id) { try await Task.sleep(for: .milliseconds(5)) }
     try await Task.sleep(for: .milliseconds(100))
     #expect(CodexNotes.isAwaited(id))
     #expect(CodexNotes.answer(hookInput: Data(#"{"tool_use_id":"\#(id)","hook_event_name":"PostToolUse"}"#.utf8)) == nil)
-    #expect(await hook.value == nil)
+    #expect(await hook == nil)
     #expect(!CodexNotes.isAwaited(id))
 }
 
