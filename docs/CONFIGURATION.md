@@ -106,7 +106,7 @@ So what works depends on how the agent runs commands:
 | --- | --- | --- |
 | Claude Code | typed into its pane | written to its command's output, and the wait is ended |
 | Codex | through [its hook](#codex), else typed | through [its hook](#codex), when it next looks at the command, about every 10 seconds |
-| Others | typed; most read it once the command ends | not warned |
+| Others | typed; opencode, the one tried, reads it once the command ends | not warned |
 
 oomguard takes the first way that works: hook, tmux, output. If none does, the job is still killed when it has to be,
 and the `on_agent_job` hook still runs.
@@ -152,7 +152,8 @@ Add this to `~/.codex/hooks.json`, next to hooks you already have, and trust it 
 }}
 ```
 
-The first waits in the background for a warning while a command runs. The second tells Codex why its command was killed.
+The first waits in the background for a warning while a command runs. The second ends that
+wait and tells Codex why its command was killed. Use both.
 
 ## Prevent instead of kill
 

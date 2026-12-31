@@ -62,7 +62,19 @@ private let claude = Agent(pid: 300, name: "claude", tty: nil)
     #expect(ToolCallHook().warn(codex, about: own, "low\nnow") == Delivery(how: "handed to its hook"))
     #expect(await hook.value == "low now")
     #expect(!CodexNotes.isAwaited(id))
-    #expect(CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, isRunning: { _ in false }) == nil)  // the command is over
+    // Codex, or its second hook, never said that the command is over.
+    #expect(CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, unseenLimit: 0, isRunning: { _ in false }) == nil)
+}
+
+@Test func theHookWaitsForACommandItCannotSeeUntilTheCommandEnds() async throws {
+    let id = "call_\(UUID().uuidString)"
+    let hook = Task.detached { CodexNotes.awaitWarning(id, every: 0.01, checkCommandEvery: 0, isRunning: { _ in false }) }
+    while !CodexNotes.isAwaited(id) { try await Task.sleep(for: .milliseconds(5)) }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(CodexNotes.isAwaited(id))
+    #expect(CodexNotes.answer(hookInput: Data(#"{"tool_use_id":"\#(id)","hook_event_name":"PostToolUse"}"#.utf8)) == nil)
+    #expect(await hook.value == nil)
+    #expect(!CodexNotes.isAwaited(id))
 }
 
 @Test func theWarningSaysHowToStopEveryPartOfTheJob() {

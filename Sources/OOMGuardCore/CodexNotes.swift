@@ -4,8 +4,8 @@ import Foundation
 /// Messages from the guard to one Codex tool call, picked up by `oomguard codex-hook`.
 ///
 /// Codex runs that hook before each command, in the background, and after it. The first waits here for
-/// a warning, which Codex reads the next time it looks at the running command. The second asks why the
-/// command was killed.
+/// a warning, which Codex reads the next time it looks at the running command. The second ends that wait
+/// and asks why the command was killed.
 public enum CodexNotes {
     enum Kind: String { case warning, reason, waiting }
 
@@ -44,24 +44,35 @@ public enum CodexNotes {
         guard let input = try? JSONSerialization.jsonObject(with: hookInput) as? [String: Any],
               let toolCall = input["tool_use_id"] as? String else { return nil }
         let event = input["hook_event_name"] as? String ?? "PostToolUse"
-        guard let message = event == "PreToolUse" ? awaitWarning(toolCall) : take(.reason, toolCall: toolCall) else { return nil }
+        guard let message = event == "PreToolUse" ? awaitWarning(toolCall) : finish(toolCall) else { return nil }
         let output = ["hookSpecificOutput": ["hookEventName": event, "additionalContext": message]]
         return (try? JSONSerialization.data(withJSONObject: output)).map { String(decoding: $0, as: UTF8.self) }
     }
 
+    /// Codex runs its second hook when the command has ended, not while it is in the background.
+    static func finish(_ toolCall: String) -> String? {
+        for kind in [Kind.waiting, .warning] { _ = take(kind, toolCall: toolCall) }
+        return take(.reason, toolCall: toolCall)
+    }
+
     /// Returns when there is a warning or, with nil, when the command or Codex is gone.
+    ///
+    /// The second hook says when the command is over. It does not run for one that was denied or
+    /// interrupted, so this also gives up on a command not seen for `unseenLimit` seconds. That is long,
+    /// because a command may wait for approval, and macOS hides the environment of its own programs.
     static func awaitWarning(
-        _ toolCall: String, every interval: Double = 0.25, checkCommandEvery: Double = 5,
+        _ toolCall: String, every interval: Double = 0.25, checkCommandEvery: Double = 30, unseenLimit: Double = 3600,
         isRunning: (String) -> Bool = CodexNotes.isRunning
     ) -> String? {
         leave(String(getpid()), .waiting, toolCall: toolCall)
         defer { _ = take(.waiting, toolCall: toolCall) }
-        var checked = Date()
-        while getppid() != 1 {
+        var checked = Date(), seen = Date()
+        while getppid() != 1, isAwaited(toolCall) {
             if let warning = take(.warning, toolCall: toolCall) { return warning }
             if Date().timeIntervalSince(checked) >= checkCommandEvery {
-                guard isRunning(toolCall) else { return nil }
                 checked = Date()
+                if isRunning(toolCall) { seen = checked }
+                if checked.timeIntervalSince(seen) >= unseenLimit { return nil }
             }
             Thread.sleep(forTimeInterval: interval)
         }

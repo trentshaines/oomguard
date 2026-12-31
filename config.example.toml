@@ -50,7 +50,7 @@ warn_at = 0.8                 # tell the agent when its job reaches this fractio
 detach = true                 # outside tmux, end the command Claude Code waits for, so that it reads the
                               # warning in time; the job itself runs on. false: no warning there
 tmux = ""                     # tmux binary; empty searches /opt/homebrew/bin, /usr/local/bin, /usr/bin
-# What the agent is told, typed into its tmux pane. {reason} is why: memory is low, or a limit is near.
+# What the agent is told. {reason} is why: memory is low, or a limit is near.
 # message = "[oomguard] {reason}. Manage the job you started or it will be killed. Put the Mac's memory first; keep the work going if practical. It uses {size} (process group {pgid}): {command}"
 
 [notify]

@@ -68,7 +68,7 @@ public struct Config: Equatable, Sendable {
     public var agentTotalMaxGB: Double = 0
     /// Tell the owning agent when its job reaches this fraction of a limit. 0 disables.
     public var agentWarnAt: Double = 0.8
-    /// Typed into the agent's tmux pane at the warning stage. Placeholders: {size} {command} {pgid}.
+    /// What the agent is told at the warning stage. Placeholders: {size} {command} {pgid}.
     public var agentMessage = Config.defaultAgentMessage
     /// Where tmux cannot reach Claude Code, end the command it waits for, so that it reads the warning.
     public var agentDetach = true
