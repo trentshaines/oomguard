@@ -68,7 +68,8 @@ DETACH='fork and exit; setpgrp; exec @ARGV'
 detach /usr/bin/perl -e "$DETACH" "$POOL" bystander 1 700
 "$OOMGUARD" run -c "$WORK/config.toml" > "$WORK/guard.log" & GUARD=$!
 
-bash -c 'exec -a claude bash -c "set -m; \"$1\" workers 3 150 split 2>>\"$2\" & wait; sleep 1"' _ "$POOL" "$WORK/workers.log" &
+# Fake agents get a session without a terminal, or the guard would type into the pane this runs in.
+/usr/bin/perl -MPOSIX -e 'setsid; exec @ARGV' bash -c 'exec -a claude bash -c "set -m; \"$1\" workers 3 150 split 2>>\"$2\" & wait; sleep 1"' _ "$POOL" "$WORK/workers.log" &
 killed workers || fail "a job over its limit survived, or part of it did"
 grep -q "\[oomguard\] killed this command: agent job over 0.35GB" "$WORK/workers.log" || fail "the job's output does not say why it was killed"
 
@@ -79,7 +80,7 @@ bash -c 'exec -a claude sleep 600' & inner=\$!
 "$POOL" beside 1 450
 kill -0 \$inner && kill \$inner && echo "shell and agent outlived the job"
 EOF2
-/usr/bin/perl -e 'setpgrp; exec @ARGV' bash -c 'exec -a claude bash -c "bash \"$1\"; exit 0"' _ "$WORK/pipeline.sh" > "$WORK/pipeline.out" 2>/dev/null &
+/usr/bin/perl -MPOSIX -e 'setsid; exec @ARGV' bash -c 'exec -a claude bash -c "bash \"$1\"; exit 0"' _ "$WORK/pipeline.sh" > "$WORK/pipeline.out" 2>/dev/null &
 killed beside || fail "a job in an agent's process group survived"
 eventually logged "outlived" "$WORK/pipeline.out" || fail "the agent or its shell died with the job"
 
@@ -107,7 +108,7 @@ grep -q "KILL .*agent jobs use .* together, over 0.5GB" "$WORK/guard.log" || fai
 
 pkill -KILL -f "^$POOL smaller " || true
 eventually gone smaller || fail "the smaller job could not be cleaned up"
-bash -c 'exec -a claude bash -c "set -m; \"$1\" near 1 300 & wait; true"' _ "$POOL" 2>/dev/null &
+/usr/bin/perl -MPOSIX -e 'setsid; exec @ARGV' bash -c 'exec -a claude bash -c "set -m; \"$1\" near 1 300 & wait; true"' _ "$POOL" 2>/dev/null &
 eventually logged "claude: .*$POOL near" "$WORK/told" || fail "the agent was not told that its job is near the limit"
 sleep 1.5  # three more samples, which must not repeat it
 grep "claude: .*Close to a memory limit.*$POOL near" "$WORK/told" | wc -l | grep -qw 1 || fail "the agent was not told once that its job is near the limit"

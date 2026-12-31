@@ -16,8 +16,8 @@ Optional, at `~/.config/oomguard/config.toml`. Every key and its default is in
 kill_occupancy = 0.80            # act earlier
 
 [victim]
-prefer = ["make_dataset\\.py"]   # known memory hogs die first
-avoid = ["OrbStack"]             # Docker goes last
+prefer = ["make_dataset\\.py"]   # counts as 4 times its size: likelier to go
+avoid = ["OrbStack"]             # counts as a quarter: goes only if by far the biggest
 
 [hooks]
 post_kill = "say 'oomguard killed a job'"

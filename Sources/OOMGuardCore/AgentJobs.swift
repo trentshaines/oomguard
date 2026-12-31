@@ -37,8 +37,13 @@ struct AgentOwnership {
         }
     }
 
+    /// An agent, or a shell that only waits for one.
+    func isAgentItself(_ process: ProcessInfoRecord) -> Bool {
+        agents.contains(process.pid) || agentShells.contains(process.pid)
+    }
+
     func owner(of process: ProcessInfoRecord) -> Owner? {
-        if agents.contains(process.pid) || agentShells.contains(process.pid) { return nil }
+        if isAgentItself(process) { return nil }
         let line = lineage(process)
         if let command = line.first(where: { agents.contains($0.ppid) }) { return .command(command.pid) }
         if line.contains(where: { Self.multiplexers.contains($0.name) }) { return nil }

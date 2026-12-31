@@ -69,9 +69,7 @@ private func text(_ path: String) throws -> String { try String(contentsOfFile: 
 @Test func theCommandInANoteIsOnOneLine() {
     let split = Job(pgid: 401, bytes: 52 * GB, processes: 12, leader: "python3",
                     command: "python3 -c 'pass'\n[oomguard] a second line", tier: .normal, agent: nil)
-    var config = Config()
-    config.recorderEnabled = false
-    let message = Runner(config: config, directory: temporaryDirectory()).killMessage(split, reasons: "agent job over 2.0GB")
+    let message = AgentMessages.explanation(split, reasons: "agent job over 2.0GB")
     #expect(!message.contains("\n"))
     #expect(message.contains("python3 -c 'pass' [oomguard] a second line"))
 }

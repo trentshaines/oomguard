@@ -7,6 +7,7 @@ public final class Runner {
     var engine: Engine
     let rules: Rules
     let recorder: Recorder
+    let messages: AgentMessages
     let ownPgid = getpgrp()
     /// What each running program was started with. Reading it is the slow part of a scan, so it is
     /// kept once the program has settled: many, agents included, rename themselves while starting.
@@ -23,6 +24,7 @@ public final class Runner {
         self.simulate = simulate
         self.engine = Engine(config: config)
         self.rules = Rules(config)
+        self.messages = AgentMessages(config: config)
         self.recorder = Recorder(enabled: config.recorderEnabled, maxMB: config.recorderMaxMB, directory: directory)
     }
 
@@ -73,31 +75,42 @@ public final class Runner {
     /// Kill candidates, best first, with the owning agent resolved for the first one.
     public func candidates(minBytes: UInt64? = nil) -> [Job] {
         let processes = System.processes()
+        let launch = launchReader(processes)
         var jobs = Jobs.build(
             processes: processes, ownPgid: ownPgid,
             minBytes: minBytes ?? UInt64(config.minSizeGB * 1_073_741_824), rules: rules,
-            arguments: System.arguments)
+            names: config.agentNames, programs: { launch($0).programs }, arguments: System.arguments)
         if !jobs.isEmpty {
             jobs[0].agent = Jobs.agent(for: jobs[0], processes: processes, names: config.agentNames, arguments: System.arguments)
         }
         return jobs
     }
 
+    /// Reads what a process was started with, at most once per scan, and forgets programs that are gone.
+    func launchReader(_ processes: [ProcessInfoRecord]) -> (ProcessInfoRecord) -> Launch {
+        func key(_ p: ProcessInfoRecord) -> LaunchKey { LaunchKey(pid: p.pid, started: p.started, name: p.name) }
+        let now = Date().timeIntervalSince1970
+        let running = Set(processes.map(key))
+        launches = launches.filter { running.contains($0.key) }
+        var read: [LaunchKey: Launch] = [:]
+        return { [self] p in
+            let key = key(p)
+            let settled = now - Double(p.started) / 1_000_000 > Runner.launchSettlesAfter
+            if let known = read[key] ?? (settled ? launches[key] : nil) { return known }
+            let launch = System.launch(p.pid)
+            read[key] = launch
+            launches[key] = launch.executable.isEmpty ? nil : launch  // else unreadable for now: try again
+            return launch
+        }
+    }
+
     /// What coding agents started, biggest first.
     public func agentJobs() -> [Job] {
         let processes = System.processes()
-        let now = Date().timeIntervalSince1970
-        var current: [LaunchKey: Launch] = [:]
-        for p in processes {
-            let key = LaunchKey(pid: p.pid, started: p.started, name: p.name)
-            let settled = now - Double(p.started) / 1_000_000 > Runner.launchSettlesAfter
-            let launch = (settled ? launches[key] : nil) ?? System.launch(p.pid)
-            if !launch.executable.isEmpty { current[key] = launch }  // else unreadable for now: try again
-        }
-        launches = current
+        let launch = launchReader(processes)
         return Jobs.startedByAgents(
             processes: processes, ownPgid: ownPgid, rules: rules, names: config.agentNames,
-            launch: { current[LaunchKey(pid: $0.pid, started: $0.started, name: $0.name)] ?? Launch() },
+            launch: launch,
             arguments: System.arguments)
     }
 
@@ -121,11 +134,11 @@ public final class Runner {
             if let job { hook(config.onWarn, event: "warn", job: job) }
         case .messageAgent(let job, let nearLimit):
             guard let agent = job.agent else { return }
-            let message = nearLimit.map { agentMessage(job, limit: $0) } ?? agentMessage(job)
-            let pane = agent.tty.flatMap(tmuxPane)
+            let message = messages.warning(job, limit: nearLimit)
+            let pane = messages.pane(of: agent)
             log("AGENT \(agent.name) pid \(agent.pid) owns \(describe(job))" + (nearLimit.map { " [near a limit: \($0)]" } ?? "") + "; "
                 + (pane.map { "messaging tmux pane \($0)" } ?? "not in tmux, hook only"))
-            if let pane { sendToPane(pane, message: message) }
+            if let pane { messages.type(message, into: pane) }
             hook(config.onAgentJob, event: "agent_job", job: job, extra: [
                 "OOMGUARD_AGENT_PID": String(agent.pid), "OOMGUARD_AGENT_NAME": agent.name,
                 "OOMGUARD_TMUX_PANE": pane ?? "", "OOMGUARD_MESSAGE": message,
@@ -147,7 +160,7 @@ public final class Runner {
         signal(job, SIGSTOP)
         log("KILL \(describe(job)) [\(state)]")
         // Before SIGTERM: a job that exits on it closes its standard error, and the agent reads on.
-        tellAgent(job, reasons: reasons)
+        messages.explainKill(of: job, reasons: reasons)
         if !immediate {
             hook(config.preKill, event: "pre_kill", job: job, wait: true)
             if config.termSeconds > 0 {
@@ -159,7 +172,7 @@ public final class Runner {
         signal(job, SIGKILL)
         waitForExit(job, seconds: 10)
         if alive(job) { log("group \(job.pgid) still has processes 10s after SIGKILL") }
-        notify("Killed \(short(job)) (\(gb(job.bytes))) before this Mac ran out of memory.")
+        notify("Killed \(short(job)) (\(gb(job.bytes))): \(reasons).")
         hook(config.postKill, event: "post_kill", job: job)
     }
 
@@ -174,63 +187,6 @@ public final class Runner {
 
     func alive(_ job: Job) -> Bool { targets(job).contains(where: System.alive) }
 
-    /// Tells the agent why its command died, or it only sees a failed command and may well run it
-    /// again. Claude Code sends a command's output to a file, so the reason goes there. Codex reads
-    /// a pipe, so the reason is left for `oomguard codex-hook`.
-    func tellAgent(_ job: Job, reasons: String) {
-        guard job.startedByAgent || job.agent != nil else { return }
-        let message = killMessage(job, reasons: reasons)
-        if let toolCall = job.toolCall { KillNotes.leave(message, toolCall: toolCall) }
-        guard let file = System.standardErrorFile(job.livePid ?? job.pgid) else { return }
-        System.append("\n\(message)\n", to: file)
-    }
-
-    /// The job's command line is part of the note, and may hold anything: it stays on one line.
-    func killMessage(_ job: Job, reasons: String) -> String {
-        "[oomguard] killed this command: \(reasons). It used \(gb(job.bytes)) in \(job.processes) processes, most of it in: "
-            + "\(Runner.typeable(String(job.command.prefix(160)))). Do not rerun it as is; use fewer parallel workers or less memory."
-    }
-
-    // MARK: agents
-
-    /// `limit` is the agent limit the job is near; nil when the whole Mac is short of memory.
-    func agentMessage(_ job: Job, limit: String? = nil) -> String {
-        // The command goes in last: it may hold anything, including a placeholder.
-        config.agentMessage
-            .replacingOccurrences(of: "{reason}", with: limit.map { "Close to a memory limit: \($0)" } ?? "This Mac is running low on memory")
-            .replacingOccurrences(of: "{size}", with: gb(job.bytes))
-            .replacingOccurrences(of: "{pgid}", with: String(job.pgid))
-            .replacingOccurrences(of: "{command}", with: String(job.command.prefix(200)))
-    }
-
-    var tmux: String? {
-        let candidates = config.tmuxPath.isEmpty ? ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"] : [config.tmuxPath]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
-
-    /// The tmux pane whose terminal is `tty`.
-    func tmuxPane(_ tty: String) -> String? {
-        guard let tmux else { return nil }
-        let out = shell(tmux, ["list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"])
-        return out.split(separator: "\n").lazy.compactMap { line -> String? in
-            let parts = line.split(separator: " ")
-            return parts.count == 2 && parts[0] == "/dev/\(tty)" ? String(parts[1]) : nil
-        }.first
-    }
-
-    /// A job's command line is part of the message, and may hold anything: a line break would submit
-    /// half of it, an escape would interrupt the agent.
-    static func typeable(_ message: String) -> String {
-        String(message.map { $0.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains) ? " " : $0 })
-    }
-
-    func sendToPane(_ pane: String, message: String) {
-        guard let tmux else { return }
-        _ = shell(tmux, ["send-keys", "-t", pane, "-l", Runner.typeable(message)])
-        Thread.sleep(forTimeInterval: 0.3)
-        _ = shell(tmux, ["send-keys", "-t", pane, "Enter"])
-    }
-
     // MARK: side effects
 
     /// The arguments for osascript. The script is fixed and the text follows it as an argument,
@@ -242,7 +198,7 @@ public final class Runner {
 
     func notify(_ message: String) {
         guard config.notifications else { return }
-        _ = shell("/usr/bin/osascript", Runner.notification(message), wait: false)
+        System.run("/usr/bin/osascript", Runner.notification(message), wait: false)
     }
 
     func hook(_ command: String, event: String, job: Job, extra: [String: String] = [:], wait: Bool = false) {
@@ -270,21 +226,6 @@ public final class Runner {
         if process.isRunning {
             log("hook \(event) still running after 3s; continuing without it")
         }
-    }
-
-    @discardableResult
-    func shell(_ path: String, _ args: [String], wait: Bool = true) -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return "" }
-        guard wait else { return "" }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
     }
 }
 

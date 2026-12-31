@@ -2,10 +2,13 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore: &docs ["**.md", "assets/**"]
   pull_request:
     paths-ignore: *docs
+# GitHub has few Mac runners to spare: a newer push to a pull request replaces the run of the older one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   test:
     strategy:

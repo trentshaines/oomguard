@@ -110,7 +110,7 @@ measurements behind them are in [the research notes](docs/RESEARCH.md).
 
 | | Idea | In oomguard |
 |---|---|---|
-| Linux kernel OOM killer | badness score, `oom_score_adj` | `prefer` / `avoid` / `never` tiers |
+| Linux kernel OOM killer | badness score, `oom_score_adj` | a size score, weighted by `prefer` / `avoid` / `never` |
 | [earlyoom] | act before the kernel does; `--prefer` / `--avoid`; kill the process group | the whole premise |
 | [systemd-oomd], [oomd] | measure the cost of the shortage, kill a whole group | process groups, fill-rate trigger |
 | [nohang] | config file, notifications, hooks, compressed-swap awareness | TOML config, hooks, occupancy |
