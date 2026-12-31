@@ -36,22 +36,14 @@ Docs: https://github.com/trentshaines/oomguard
 
 ## Features
 
-**System-wide, for everything you run,** with or without agents:
-
-- **Watches what macOS really runs out of:** compressor space and room for swap, once a second.
-- **Notifies you** when memory is getting tight.
-- **Kills the biggest job if memory keeps filling,** with all its workers. It runs as you, never as root, and
-  leaves terminals, tmux, Finder and the Dock alone. You choose what goes first, last or never.
-
-**And when a coding agent started the job:**
-
-- **Warns the agent first.** Claude Code, Codex, opencode, Gemini CLI, OpenClaw, Hermes and
-  [13 more](docs/CONFIGURATION.md#which-agents) are recognised. In tmux, they get this typed into their pane:
-  > [oomguard] This Mac is running low on memory. Manage the job you started or it will be killed. Put the
-  > Mac's memory first; keep the work going if practical.
-- **Kills the job, not the agent,** and says why. Claude Code sees it in the command's output; Codex needs
+- **Warns the agent.** Claude Code, Codex, Gemini CLI and [16 more](docs/CONFIGURATION.md#which-agents) get a
+  message while there's still time to fix the job.
+- **Kills the whole job.** All its workers go at once, and the agent keeps running.
+- **Explains the kill.** Claude Code sees the reason in the command's output. Codex needs
   [a small hook](docs/CONFIGURATION.md#limit-only-what-coding-agents-start).
-- **Limits what agents use,** if you want: per command, or for all of them together.
+- **Memory limits for agents.** Optional, per command or for all agents together.
+- **Your rules.** Choose what is more likely to be killed, less likely, or never.
+- **Safe by default.** Runs as you, not root. Never kills your terminal, tmux, Finder or the Dock.
 
 > [!NOTE]
 > Agents can only be warned inside tmux. Elsewhere, including desktop apps, you still get a notification and
