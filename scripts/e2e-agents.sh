@@ -10,7 +10,8 @@
 #   4. a job in the same process group as an agent is killed, the agent and its shell are not
 #   5. a Codex tool call that was killed is explained to Codex's hook
 #   6. an agent whose job is near its limit is told once, and the job lives
-#   7. an agent outside tmux is freed from waiting for its command, with the warning; the job lives
+#   7. an agent outside tmux is freed from waiting for its command, with the warning; the job lives,
+#      and still counts towards the limits
 #   8. a bigger process that no agent started is never touched
 set -euo pipefail
 
@@ -130,8 +131,10 @@ eventually logged "the agent goes on" "$WORK/agent.log" || fail "the agent still
 grep -q "Close to a memory limit.*still runs.*kill -- -[0-9]" "$WORK/detached-job.log" || fail "the command's output does not hold the warning"
 running detached || fail "the job died with the shell that the agent waited for"
 kill $WAITING
+detach CLAUDECODE=1 /usr/bin/perl -e "$DETACH" "$POOL" another 1 280
+killed detached || fail "a detached job no longer counts towards the limits"
 
 running bystander || fail "a process no agent started was killed"
-[ "$(grep -c KILL "$WORK/guard.log")" = 7 ] || fail "expected 7 kills"
+[ "$(grep -c KILL "$WORK/guard.log")" = 8 ] || fail "expected 8 kills"
 echo "PASS: job limit with workers in three groups, a job beside an agent, orphans, total limit, reasons"
 echo "      for Claude Code and Codex, a warning near the limit, an agent freed from waiting, and a bigger process that no agent started was left alone"
