@@ -1,6 +1,6 @@
 <h1 align="center">oomguard</h1>
 
-<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Also a full system-wide OOM killer: it stops runaway jobs from freezing your Mac, whoever started them.</p>
+<p align="center"><b>The agent-native OOM killer for macOS.</b><br>Kills runaway jobs before they freeze or crash your Mac. Warns your agent first.</p>
 
 <p align="center">
   <a href="https://github.com/trentshaines/oomguard/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/trentshaines/oomguard?style=flat-square&color=1e7a48&label=release"></a>
@@ -12,12 +12,12 @@
   <a href="assets/demo.mp4"><img alt="Claude Code runs the same job on two 8 GB Macs. Without oomguard, memory climbs to 26.5 GB and the Mac freezes. With oomguard, Claude is warned, stops the job, restarts it with 1 worker, and the training finishes." src="assets/demo.gif" width="100%"></a>
 </p>
 
-When a job eats all your memory, macOS doesn't stop it: it swaps, stalls, then freezes. oomguard runs in the
-background and **kills the biggest job before that happens, whoever started it**: you, a script, an app or a
-coding agent.
+macOS doesn't stop a job that eats all your memory. It swaps, stalls, then freezes or crashes. oomguard
+watches in the background and kills the biggest job before that happens.
 
-**If it was an agent, oomguard does more:** it warns the agent while it can still fix things, and can limit
-how much memory agents use.
+If a coding agent started the job, oomguard warns it first, so it can fix the problem and keep working.
+
+It works for everything else too: scripts, builds, apps.
 
 ## Install
 
