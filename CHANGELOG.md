@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-31)
 
 - **Claude Code is warned without tmux,** in any terminal. The warning goes to its command's output, and the wait for the
   command is ended; the job runs on. `agents.detach = false` turns this off.
