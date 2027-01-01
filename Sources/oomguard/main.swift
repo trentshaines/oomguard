@@ -11,7 +11,7 @@ macOS does not kill a runaway job when memory runs out: it compresses, swaps, pa
 and finally freezes. oomguard watches what the kernel actually runs out of (compressor
 space and room for swap) and kills the biggest job (process group) seconds before that,
 whoever started it. A coding agent (Claude Code, Codex, ...) that started it is warned
-first if it runs in tmux and there is time.
+first if it can be reached and there is time.
 
 Usage: oomguard [command] [options]
 
