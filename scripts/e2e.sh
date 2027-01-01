@@ -8,7 +8,8 @@
 #   1. occupancy 65%  -> warn hook, message typed into the agent's pane, no kill
 #   2. occupancy 86%  -> the test job is killed, pre/post hooks run, the agent survives
 #   3. the same for a job that shares the agent's process group: the agent survives
-#   4. `oomguard exec --max-gb` -> the kernel kills a process that passes its cap
+#   4. the same for a job that lost its agent: its output says why it was killed
+#   5. `oomguard exec --max-gb` -> the kernel kills a process that passes its cap
 #
 # Needs tmux and clang. State goes to a temp dir, not ~/.local/state.
 set -euo pipefail
@@ -117,7 +118,16 @@ stop_guard
 eventually logged survived "$WORK/agent.out" || fail "the agent died with the job in its process group"
 kill -KILL -- "-$AGENT" 2>/dev/null || true
 
-# 4. Kernel-enforced cap: 300MB under a 100MB cap dies by SIGKILL; under a 1GB cap it lives.
+# 4. A job that lost its agent, as after Claude Code was freed from waiting for it: its output says why it died.
+CLAUDECODE=1 /usr/bin/perl -e 'fork and exit; setpgrp; exec @ARGV' "$WORK/$NAME" 1 1200 2>"$WORK/orphan.out"
+eventually filled || fail "the orphaned job did not start"
+guard occupancy=0.86 "$WORK/orphan.log"
+eventually logged "KILL .*$NAME" "$WORK/orphan.log" || fail "the orphaned job was not killed"
+eventually gone || fail "the orphaned job survived"
+stop_guard
+logged "killed this command: occupancy >= 85%" "$WORK/orphan.out" || fail "the orphaned job's output does not say why it was killed"
+
+# 5. Kernel-enforced cap: 300MB under a 100MB cap dies by SIGKILL; under a 1GB cap it lives.
 set +e
 "$OOMGUARD" exec --max-gb 0.1 -- "$WORK/$NAME" 1 300 2>/dev/null; capped=$?
 timeout 3 "$OOMGUARD" exec --max-gb 1 -- "$WORK/$NAME" 1 300 2>/dev/null; roomy=$?

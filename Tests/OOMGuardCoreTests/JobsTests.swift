@@ -169,6 +169,18 @@ func agentJobs(_ processes: [ProcessInfoRecord], _ config: Config = Config(), ma
     #expect(agentJobs(typed).isEmpty)
 }
 
+@Test func aJobThatLostItsAgentIsKnownByItsEnvironment() {
+    let pool = [proc(401, ppid: 1, pgid: 400, "python3.13", gb: 5), proc(402, ppid: 401, pgid: 400, "python3.13", gb: 5)]
+    func lost(_ processes: [ProcessInfoRecord], marked: Set<Int32>) -> Bool {
+        Jobs.lostTheirAgent(pool, processes: processes, launch: { Launch(markedByAgent: marked.contains($0.pid)) })
+    }
+    #expect(lost(pool, marked: [401]))
+    #expect(!lost(pool, marked: []))
+    // tmux hands its own environment to every pane, so the variable proves nothing there.
+    let inTmux = [proc(50, ppid: 1, pgid: 50, "tmux"), proc(401, ppid: 50, pgid: 400, "python3.13", gb: 5)]
+    #expect(!Jobs.lostTheirAgent([inTmux[1]], processes: inTmux, launch: { _ in Launch(markedByAgent: true) }))
+}
+
 @Test func anOrphanDoesNotClaimTheRestOfItsGroup() {
     // `claude -p ... | big-job`, typed by the user; the agent has exited and left a helper behind.
     let group = [proc(301, ppid: 200, pgid: 300, "big-job", gb: 8), proc(302, ppid: 1, pgid: 300, "helper")]

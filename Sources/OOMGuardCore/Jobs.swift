@@ -25,7 +25,7 @@ public struct Job: Equatable, Sendable {
     /// The process or group that makes this the same job from one sample to the next, if not `pgid`.
     public var root: Int32?
     public var id: Int32 { root ?? pgid }
-    /// Found by `startedByAgents`. Its `agent` is nil if it is an orphan.
+    /// Its `agent` is nil if it is an orphan.
     public var startedByAgent = false
     /// A process of the job that was running when it was found; the group's leader may be long gone.
     public var livePid: Int32?
