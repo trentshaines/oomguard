@@ -54,9 +54,9 @@ Docs: https://github.com/trentshaines/oomguard
 - **Can limit agents' memory.** Optional, per command or for all agents together.
 
 > [!NOTE]
-> Claude Code is warned in any terminal, Codex with [a small hook](docs/CONFIGURATION.md#codex), and other agents
-> [only inside tmux](docs/CONFIGURATION.md#how-an-agent-is-warned). Elsewhere you still get a notification and
-> oomguard still kills the job if memory keeps filling, but the agent isn't warned first.
+> Inside tmux, every agent above can be warned. Outside it, Claude Code can too, and Codex with
+> [a small hook](docs/CONFIGURATION.md#codex). Other agents [can't be warned there](docs/CONFIGURATION.md#how-an-agent-is-warned),
+> but you still get a notification, and oomguard still kills the job if memory keeps filling.
 
 ## Usage
 
