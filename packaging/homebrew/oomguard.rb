@@ -3,8 +3,8 @@
 class Oomguard < Formula
   desc "Early OOM killer for macOS: kills the biggest job before memory runs out"
   homepage "https://github.com/trentshaines/oomguard"
-  url "https://github.com/trentshaines/oomguard/archive/refs/tags/v0.3.1.tar.gz"
-  sha256 "a152bf1d042b0434d243efb43b9a683427bbfa4919acad13c36a7c4c1cd94f73"
+  url "https://github.com/trentshaines/oomguard/archive/refs/tags/v0.4.0.tar.gz"
+  sha256 "c767e457a6cb62a98dfb4cbb2573f2732a9279fa18b5a09e20161b78a302de86"
   license "MIT"
 
   # Builds with the Swift 6 in Xcode or the Command Line Tools.
