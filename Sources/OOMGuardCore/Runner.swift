@@ -82,8 +82,9 @@ public final class Runner {
             names: config.agentNames, programs: { launch($0).programs }, arguments: System.arguments)
         if !jobs.isEmpty {
             jobs[0].agent = Jobs.agent(for: jobs[0], processes: processes, names: config.agentNames, arguments: System.arguments)
-            if jobs[0].agent != nil {
-                let members = processes.filter { $0.pgid == jobs[0].pgid || $0.pid == jobs[0].livePid }
+            let members = processes.filter { $0.pgid == jobs[0].pgid || $0.pid == jobs[0].livePid }
+            jobs[0].startedByAgent = jobs[0].agent != nil || Jobs.lostTheirAgent(members, processes: processes, launch: launch)
+            if jobs[0].startedByAgent {
                 jobs[0].toolCall = members.lazy.compactMap { launch($0).toolCall }.first
             }
         }

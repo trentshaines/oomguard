@@ -65,6 +65,14 @@ struct AgentOwnership {
 }
 
 extension Jobs {
+    /// An agent started these, but is no longer above them: it ended, or it was freed from waiting for them.
+    static func lostTheirAgent(
+        _ members: [ProcessInfoRecord], processes: [ProcessInfoRecord], launch: @escaping (ProcessInfoRecord) -> Launch
+    ) -> Bool {
+        let ownership = AgentOwnership(processes: processes, isAgent: { _ in false }, marked: { launch($0).markedByAgent })
+        return members.contains { ownership.owner(of: $0) != nil }
+    }
+
     /// Everything coding agents started, one job per command, biggest first.
     ///
     /// A process group is signalled as a whole only if all of it belongs to one command. In any
